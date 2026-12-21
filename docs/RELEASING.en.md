@@ -9,6 +9,8 @@ registers their own application, see [SIGN_IN.en.md](SIGN_IN.en.md).
    `npm version X.Y.Z --no-git-tag-version`), and in `CHANGELOG.en.md` / `CHANGELOG.md` rename
    `[Unreleased]` to `[X.Y.Z] - date` and leave an empty `[Unreleased]` above it.
 2. `npm run check` must pass, and CI on `main` must be green on all three systems.
+   Before tagging, run `npm audit --include=dev --audit-level=high`. Stop on errors or any high
+   or critical finding. Neither CI nor release builds allow exceptions.
 3. Optional dry run: **Actions → Release → Run workflow** on `main` builds all installers without
    a tag and without a release; download them from the run's artifacts and try them.
 4. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (the tag must equal the version in
@@ -32,8 +34,6 @@ Local build for your OS: `npm run dist` (files appear in `release/`). The rpm ta
 - Windows: unsigned.
 - CI sets `CSC_IDENTITY_AUTO_DISCOVERY: 'false'`, so no certificate is picked up.
 
-Developer ID signing and notarization: add `CSC_LINK`, `CSC_KEY_PASSWORD` (macOS and Windows
-certificates) and, for notarization, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` to
-the workflow environment; remove `CSC_IDENTITY_AUTO_DISCOVERY: 'false'`, `mac.identity` and the
-`com.apple.security.cs.disable-library-validation` entitlement in `build/entitlements.mac.plist`.
-Details: <https://www.electron.build/> (section "Code Signing").
+Releases do not use publisher certificates. Before publishing, verify every file as described
+[in the README](../README.en.md#verify-the-download). Also check the source commit SHA with
+`--source-digest` in `gh attestation verify`. On failure, leave the release in draft.

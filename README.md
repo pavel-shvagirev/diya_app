@@ -60,25 +60,41 @@ Windows, macOS и Linux.
 
 ## Установка
 
-Скачайте файл для своей системы на странице
-[Releases](https://github.com/pavel-shvagirev/diya_app/releases).
-
-| Система | Файл                                                                 | Примечания                                                                                                                                                                                                                                                                       |
-| ------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS   | `.dmg` (Apple Silicon)                                               | Без нотаризации. Первый запуск: Системные настройки → Конфиденциальность и безопасность → **Всё равно открыть** (старые macOS: правый клик → «Открыть»), либо `xattr -dr com.apple.quarantine "/Applications/Diya.app"`.                                                         |
-| Windows | `…-win-x64.exe` или `…-win-arm64.exe` (установщик), `…-portable.exe` | Без подписи: SmartScreen показывает «неизвестный издатель» («Подробнее» → «Выполнить в любом случае»).                                                                                                                                                                           |
-| Linux   | `.AppImage`, `.deb`, `.rpm` (x64 и arm64; сборка для Ubuntu 26.04+)  | AppImage: `chmod +x *.AppImage && ./*.AppImage` (ничего доустанавливать не нужно); значок в панели приложений на Linux есть у `.deb`/`.rpm` (AppImage не устанавливается, поэтому у рабочего стола нет для него значка); `sudo apt install ./*.deb`, `sudo dnf install ./*.rpm`. |
+Скачайте файл и `SHA256SUMS.txt` из одного [релиза](https://github.com/pavel-shvagirev/diya_app/releases).
+**До установки** проверьте файл. На macOS подпись ad-hoc, без нотаризации; в Windows нет подписи
+издателя. Проверка GitHub подтверждает происхождение сборки, а не безопасность кода.
 
 ### Проверка скачанного файла
 
-Установщики не подписаны, поэтому проверяйте скачанное. В каждом релизе есть `SHA256SUMS.txt` и
-подписанное подтверждение сборки, которое создаёт workflow релиза.
+Примеры для v0.2.8. Замените имя файла во всех командах и тег на свои. В папке загрузки выполните
+одну команду для своей системы:
 
 ```sh
-shasum -a 256 -c SHA256SUMS.txt --ignore-missing   # macOS, Linux (на Linux также sha256sum -c)
-Get-FileHash .\diya-<версия>-win-x64.exe -Algorithm SHA256   # Windows PowerShell: сравните глазами
-gh attestation verify <файл> --repo pavel-shvagirev/diya_app   # GitHub CLI: собрано этим репозиторием
+# macOS
+shasum -a 256 diya-0.2.8-mac-arm64.dmg
+# Linux
+sha256sum diya-0.2.8-linux-aarch64.rpm
 ```
+
+```powershell
+Get-FileHash .\diya-0.2.8-win-x64.exe -Algorithm SHA256
+```
+
+Сравните SHA-256 со строкой именно этого файла в `SHA256SUMS.txt` без учёта регистра.
+Затем проверьте подтверждение сборки через [GitHub CLI](https://cli.github.com/) для того же файла
+(ниже пример для Linux arm64):
+
+```sh
+gh attestation verify diya-0.2.8-linux-aarch64.rpm --repo pavel-shvagirev/diya_app --signer-workflow pavel-shvagirev/diya_app/.github/workflows/release.yml --source-ref refs/tags/v0.2.8
+```
+
+Если строки нет, хеш отличается или проверка не удалась, **не запускайте файл**.
+Не отключайте системную защиту. После проверки выберите свой формат:
+
+- macOS (Apple Silicon): откройте DMG и перенесите Diya в «Программы».
+- Windows (x64 или arm64): используйте установщик или переносимый `-portable.exe`.
+- Linux (Ubuntu 26.04+): откройте DEB или RPM в менеджере пакетов подходящего дистрибутива.
+  Для AppImage разрешите запуск проверенного файла в его свойствах и откройте его.
 
 ## Вход
 
@@ -125,10 +141,13 @@ Linux). Без хранилища ничего не сохраняется, вх
 
 ## Сборка из исходников
 
-Node.js 22 или новее.
+Для сборки используйте Node.js 22.24.0 (`.nvmrc`) и npm 10.9.9, как в CI.
 
 ```sh
-npm ci
+node scripts/check-dependencies.mjs
+npm ci --ignore-scripts --no-audit --no-fund
+npm run prepare
+npm run native:rebuild:node
 npm start          # собрать и запустить
 npm run check      # линтер (код, Markdown, YAML) + типы + формат + тесты
 npm run e2e        # настоящее приложение против Диска в памяти (нужен дисплей)

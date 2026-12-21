@@ -13,7 +13,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  policy:
+    name: Dependency inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: candidate
+          fetch-depth: 0
+      - name: Scan history and the checkout with pinned Gitleaks
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          url=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "$url/gitleaks_8.30.1_linux_x64.tar.gz" -o gitleaks.tar.gz
+          digest=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          echo "$digest  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          tree="$GITHUB_WORKSPACE/candidate"
+          flags=(--redact=100 --no-banner --ignore-gitleaks-allow)
+          ./gitleaks git "${flags[@]}" --log-opts=HEAD "$tree"
+          ./gitleaks dir "${flags[@]}" "$tree"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - shell: bash
+        run: test "$(npm --version)" = 10.9.9
+      - name: Check PR inputs with the base revision before running candidate code
+        if: github.event_name == 'pull_request'
+        working-directory: candidate
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # First policy PR: allow only the reviewed manifests on the pre-policy base.
+          if [[ $BASE == 11f3fb7ee0e5c3681b81055ef4227315265f2ec4 ]]; then
+            shasum -a 256 -c - <<'SUMS'
+            ff81eb6777cae71fafefb66f180387b6e50a4a2ab7f0311145bc3324e7e28904  package.json
+            4a87584b043abf23dd2e492426ca1362eb2323d46bc5c76f56faf669cb25143a  package-lock.json
+          SUMS
+            test ! -e npm-shrinkwrap.json && test ! -e .npmrc || exit 1
+          else
+            node ../baseline/scripts/check-dependencies.mjs
+          fi
+      - run: node scripts/check-dependencies.mjs && node --test scripts/check-dependencies.test.mjs
+        working-directory: candidate
+      - run: npm audit --include=dev --audit-level=high
+        working-directory: candidate
+
   check:
+    needs: policy
     name: Check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -27,39 +86,54 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
-          cache: npm
+          node-version: 22.24.0
+          package-manager-cache: false
+      - shell: bash
+        run: test "$(npm --version)" = 10.9.9
       - name: Install dependencies
         shell: bash
         run: |
           # The registry and nodejs.org time out now and then: three tries before giving up.
           for attempt in 1 2 3; do
-            npm ci && exit 0
+            npm ci --ignore-scripts --no-audit --no-fund && exit 0
             echo "npm ci failed (attempt $attempt)"; sleep 20
           done
           exit 1
+      - run: node --test scripts/tar-compat.test.mjs
       - run: npm run lint
       - run: npm run lint:md
       - run: npm run lint:yaml
       - run: npm run typecheck
       - run: npm run format:check
+      - run: npm run native:rebuild:node
       - run: npm run test:coverage
       - run: npm run build
 
   audit:
+    # A skipped required check would not block merging if the policy failed.
+    needs: policy
+    if: always()
     name: Dependency audit (production)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Require successful input checks
+        env:
+          POLICY: ${{ needs.policy.result }}
+        run: test "$POLICY" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 22.24.0
+          package-manager-cache: false
+      - shell: bash
+        run: test "$(npm --version)" = 10.9.9
       - run: npm audit --omit=dev --audit-level=high
 
   e2e:
+    needs: policy
     name: End-to-end (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -69,14 +143,16 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
-          cache: npm
+          node-version: 22.24.0
+          package-manager-cache: false
+      - shell: bash
+        run: test "$(npm --version)" = 10.9.9
       - name: Install dependencies
         shell: bash
         run: |
           # The registry and nodejs.org time out now and then: three tries before giving up.
           for attempt in 1 2 3; do
-            npm ci && exit 0
+            npm ci --ignore-scripts --no-audit --no-fund && exit 0
             echo "npm ci failed (attempt $attempt)"; sleep 20
           done
           exit 1

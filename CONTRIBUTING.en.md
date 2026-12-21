@@ -5,13 +5,28 @@
 ## Setup
 
 ```sh
-npm ci
+node scripts/check-dependencies.mjs
+npm ci --ignore-scripts --no-audit --no-fund
+npm run prepare
+npm run native:rebuild:node
 npm start            # build + run the app
 npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests
 npm run e2e          # the real app against an in-memory Disk (needs a display)
 ```
 
-Node.js 22+. `npm test` rebuilds `better-sqlite3` for Node, `npm start` rebuilds it for Electron;
+Check dependencies before installation. `--ignore-scripts` disables automatic npm scripts.
+After reviewing the sources, run `npm run prepare` for local hooks and rebuild SQLite separately.
+This does not isolate code executed later by builds and tests.
+
+PRs also run checks from the base branch. Review new install script approvals separately.
+Pin direct dependencies exactly. CI and release builds block high and critical findings across
+all dependencies. Before installation run `node --test scripts/check-dependencies.test.mjs`.
+After installation run `node --test scripts/tar-compat.test.mjs`. When updating app-builder-lib
+or @electron/rebuild, review the tar and node-gyp overrides and test packaging on every platform.
+
+CI uses Node.js 22.24.0 and npm 10.9.9.
+
+`npm test` rebuilds `better-sqlite3` for Node, `npm start` rebuilds it for Electron;
 if a native-module error appears after switching, run `npm run native:rebuild:node` or
 `npm run native:rebuild:electron`.
 
