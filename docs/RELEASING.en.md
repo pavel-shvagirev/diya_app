@@ -25,6 +25,11 @@ registers their own application, see [SIGN_IN.en.md](SIGN_IN.en.md).
    with the `[X.Y.Z]` section of the changelog, install at least one bundle and check sign-in,
    browsing and sync.
 
+The build runs `node scripts/notices.mjs` to collect licenses in `dist/notices`.
+The Release workflow checks the unpacked application before uploading artifacts.
+After installation check `resources/notices` (`Contents/Resources/notices` on macOS).
+When dependencies change, compare `scripts/notices.mjs` with the packaged components.
+
 Local build for your OS: `npm run dist` (files appear in `release/`). The rpm target needs the
 `rpm` package on Linux; dmg builds only on macOS; Windows installers build on Windows.
 

@@ -21,6 +21,11 @@ tray icons are derived from it by `scripts/make-icons.py`.
 
 ## npm dependencies
 
-Runtime dependencies (Electron, React, Zustand, better-sqlite3, chokidar, undici) and their licenses
-are listed by `npm ls --omit=dev` and in each package's own `LICENSE` file; Electron's
-bundled Chromium licenses ship with the application (`LICENSES.chromium.html`).
+The renderer bundles React, React DOM, Scheduler and Zustand. `npm ls --omit=dev` alone does not
+list those components. The application also uses better-sqlite3, node-addon-api, chokidar,
+readdirp and undici (including Fetch and Milo).
+
+Find the license texts in `resources/notices` (`Contents/Resources/notices` in the macOS app).
+This folder includes the full font license (`JetBrainsMono-OFL.txt`) and the Yandex trademark
+notice (`Yandex.md`). Electron and Chromium notices are next to the folder or in the application
+root, depending on platform (`LICENSE.electron.txt` and `LICENSES.chromium.html`).
