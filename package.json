@@ -22,7 +22,7 @@
     "dev": "concurrently \"npm run dev:main\" \"npm run dev:renderer\"",
     "dev:main": "tsc -p tsconfig.main.json --watch",
     "dev:renderer": "vite",
-    "build": "npm run build:main && npm run build:renderer",
+    "build": "npm run build:main && npm run build:renderer && node scripts/notices.mjs",
     "build:main": "tsc -p tsconfig.main.json && npm run build:preload",
     "build:preload": "esbuild src/preload/preload.ts --bundle --platform=node --format=cjs --external:electron --outfile=dist/preload/preload.js",
     "build:renderer": "vite build",
@@ -98,8 +98,15 @@
       "output": "release",
       "buildResources": "build"
     },
+    "extraResources": [
+      {
+        "from": "dist/notices",
+        "to": "notices"
+      }
+    ],
     "files": [
       "dist/**/*",
+      "!dist/notices/**",
       "assets/icon.png",
       "assets/tray-icon.png",
       "assets/tray-icon@2x.png",
@@ -109,6 +116,16 @@
       "!node_modules/**/{test,tests,docs,*.md}"
     ],
     "asar": true,
+    "electronDownload": {
+      "checksums": {
+        "electron-v45.2.1-darwin-arm64.zip": "a9a1a0a5b64df714957f83467c84823cb34792205922c6f136550b2403605922",
+        "electron-v45.2.1-darwin-x64.zip": "308578d938129666a165f2a3b5c9e0fc866d553e6d53a38ca114bc5209b765f0",
+        "electron-v45.2.1-linux-arm64.zip": "e04e635e7312f4b361664e18319aefddbcaaebfdee9c8d9a521e520aa8d385bb",
+        "electron-v45.2.1-linux-x64.zip": "616efc1ae4784af1a4f3f0e8774e73e7030e7bd1708da9d09bcf543dfa499beb",
+        "electron-v45.2.1-win32-arm64.zip": "2b20d7d9f9deed87d0f78a57be046a4578a5e91e884cb4e52013ca14e793a0f7",
+        "electron-v45.2.1-win32-x64.zip": "7c342aee45d5b4ccafe5dfe9037028796b082735a576e21e2b4e2d8422ebb727"
+      }
+    },
     "toolsets": {
       "appimage": "1.0.3"
     },

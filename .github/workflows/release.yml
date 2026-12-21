@@ -79,7 +79,9 @@ jobs:
             echo "npm ci failed (attempt $attempt)"; sleep 20
           done
           exit 1
+      - run: npm audit signatures
       - run: node --test scripts/tar-compat.test.mjs
+      - run: node --test scripts/electron-inputs.test.mjs
       - name: Check the tag matches package.json
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -89,6 +91,13 @@ jobs:
       # so the native module (better-sqlite3) is built, not cross-compiled.
       - run: npm run ${{ matrix.script }} -- --${{ matrix.arch }}
         shell: bash
+      - name: Check licenses in the unpacked application
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dirs=(release/*-unpacked/resources release/mac*/*.app/Contents/Resources)
+          test "${#dirs[@]}" = 1
+          node scripts/notices.mjs "${dirs[0]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.os }}-${{ matrix.arch }}

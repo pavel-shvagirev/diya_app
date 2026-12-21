@@ -7,12 +7,16 @@
 ```sh
 node scripts/check-dependencies.mjs
 npm ci --ignore-scripts --no-audit --no-fund
+npm audit signatures
 npm run prepare
 npm run native:rebuild:node
 npm start            # build + run the app
 npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests
 npm run e2e          # the real app against an in-memory Disk (needs a display)
 ```
+
+Stop if `npm audit signatures` fails. Registry signatures and available provenance attestations
+help verify package origin, not whether the code is safe.
 
 Check dependencies before installation. `--ignore-scripts` disables automatic npm scripts.
 After reviewing the sources, run `npm run prepare` for local hooks and rebuild SQLite separately.
@@ -25,6 +29,10 @@ After installation run `node --test scripts/tar-compat.test.mjs`. When updating 
 or @electron/rebuild, review the tar and node-gyp overrides and test packaging on every platform.
 
 CI uses Node.js 22.24.0 and npm 10.9.9.
+
+Run `node --test scripts/electron-inputs.test.mjs` after installation. On Electron upgrades,
+compare each archive SHA-256 from the release with `electron/checksums.json` before updating
+`build.electronDownload.checksums`. Never disable verification.
 
 `npm test` rebuilds `better-sqlite3` for Node, `npm start` rebuilds it for Electron;
 if a native-module error appears after switching, run `npm run native:rebuild:node` or

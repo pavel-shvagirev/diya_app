@@ -30,6 +30,7 @@ touching UI.
 ```sh
 node scripts/check-dependencies.mjs
 npm ci --ignore-scripts --no-audit --no-fund
+npm audit signatures
 npm run prepare
 npm run native:rebuild:node
 npm start                 # build + run (rebuilds better-sqlite3 for Electron)

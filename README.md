@@ -146,6 +146,7 @@ Linux). Без хранилища ничего не сохраняется, вх
 ```sh
 node scripts/check-dependencies.mjs
 npm ci --ignore-scripts --no-audit --no-fund
+npm audit signatures
 npm run prepare
 npm run native:rebuild:node
 npm start          # собрать и запустить

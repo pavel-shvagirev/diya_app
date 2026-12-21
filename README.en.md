@@ -142,6 +142,7 @@ Use Node.js 22.24.0 (`.nvmrc`) and npm 10.9.9 to match CI.
 ```sh
 node scripts/check-dependencies.mjs
 npm ci --ignore-scripts --no-audit --no-fund
+npm audit signatures
 npm run prepare
 npm run native:rebuild:node
 npm start          # build and run
