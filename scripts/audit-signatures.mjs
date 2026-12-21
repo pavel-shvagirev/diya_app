@@ -7,7 +7,14 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const transient = new Set(['FETCH_ERROR', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN']);
+// npm 10 also stores Sigstore TUF data in the cache. Each retry starts with a fresh one.
+const transient = new Set([
+  'FETCH_ERROR',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'EMISSINGSIGNATUREKEY',
+]);
 
 // npm 10 JSON reports invalid signatures, but not packages with no provenance.
 // Require both a lookup in this audit and a SLSA statement in the response npm verified.
@@ -93,8 +100,14 @@ function packageLabel(summary) {
   return match ? ` (${match[1]})` : '';
 }
 
+function keySource(summary) {
+  const text = String(summary ?? '');
+  if (text.includes(' has a registry signature')) return ' [registry]';
+  if (text.includes(' has attestations')) return ' [attestation]';
+  return '';
+}
+
 export async function verify(run = audit, wait = sleep) {
-  let refreshedKeys = false;
   for (let attempt = 0; ; attempt++) {
     const { status, stdout, error } = await run(attempt);
     if (error) throw error;
@@ -107,13 +120,12 @@ export async function verify(run = audit, wait = sleep) {
       );
     }
     const code = report.error?.code;
-    const reason = `${code ?? 'unexpected result'}${packageLabel(report.error?.summary)}`;
-    // npm 10 stores Sigstore TUF data under its cache. A new cache forces a new key lookup.
-    const refresh = code === 'EMISSINGSIGNATUREKEY' && !refreshedKeys;
-    if (status !== 1 || invalid || missing || attempt >= 2 || !(refresh || transient.has(code))) {
+    const summary = report.error?.summary;
+    const source = code === 'EMISSINGSIGNATUREKEY' ? keySource(summary) : '';
+    const reason = `${code ?? 'unexpected result'}${packageLabel(summary)}${source}`;
+    if (status !== 1 || invalid || missing || attempt >= 2 || !transient.has(code)) {
       throw new Error(`npm audit signatures failed: ${reason}`);
     }
-    if (refresh) refreshedKeys = true;
     const delay = 20000 * (attempt + 1);
     console.warn(`npm audit signatures: ${reason}, retrying in ${delay / 1000}s`);
     await wait(delay);

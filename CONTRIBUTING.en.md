@@ -15,9 +15,8 @@ npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests
 npm run e2e          # the real app against an in-memory Disk (needs a display)
 ```
 
-CI retries fetch errors with a fresh cache after 20 and 40 seconds. If npm cannot find a
-signing key, CI allows one key refresh within the same three attempts. Only a successful
-signature check allows the build to proceed.
+If a fetch fails or npm cannot find a signing key, CI repeats the full check with a fresh
+cache after 20 and 40 seconds. The build stops if the third attempt fails.
 Invalid or missing required signatures stop the build without a retry.
 
 CI runs `node scripts/audit-signatures.mjs` with the pinned npm version. It checks SLSA

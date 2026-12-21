@@ -51,16 +51,41 @@ test('a missing key requires a new successful verification', async () => {
   assert.deepEqual(attempts, [0, 1]);
 });
 
-test('only refresh missing keys once and identify the affected package', async () => {
+test('two missing key responses still allow a final full audit', async () => {
+  const responses = [missingKey, missingKey, success];
+  const delays = [];
+  await verify(
+    () => responses.shift(),
+    ms => delays.push(ms)
+  );
+  assert.deepEqual(delays, [20000, 40000]);
+  assert.equal(responses.length, 0);
+});
+
+test('persistent missing keys block the build and identify the affected package', async () => {
   const delays = [];
   await assert.rejects(
     verify(
       () => missingKey,
       ms => delays.push(ms)
     ),
-    /EMISSINGSIGNATUREKEY.*example@1.2.3/
+    /EMISSINGSIGNATUREKEY \(example@1\.2\.3\) \[attestation\]/
   );
-  assert.deepEqual(delays, [20000]);
+  assert.deepEqual(delays, [20000, 40000]);
+});
+
+test('identify a registry key lookup without exposing npm response data', async () => {
+  const error = {
+    code: 'EMISSINGSIGNATUREKEY',
+    summary: 'example@1.2.3 has a registry signature with keyid: fixture',
+  };
+  await assert.rejects(
+    verify(
+      () => ({ status: 1, stdout: JSON.stringify({ error }) }),
+      () => {}
+    ),
+    { message: 'npm audit signatures failed: EMISSINGSIGNATUREKEY (example@1.2.3) [registry]' }
+  );
 });
 
 test('a persistent registry error blocks the build', async () => {
@@ -79,6 +104,7 @@ test('never retry or accept invalid, missing, malformed or failed verification',
   for (const result of [
     { status: 1, stdout: JSON.stringify({ error: { code: 'EINTEGRITYSIGNATURE' } }) },
     { status: 1, stdout: JSON.stringify({ error: { code: 'EATTESTATIONVERIFY' } }) },
+    { status: 1, stdout: JSON.stringify({ error: { code: 'EEXPIREDSIGNATUREKEY' } }) },
     { status: 1, stdout: JSON.stringify({ invalid: [{}], missing: [] }) },
     { status: 0, stdout: JSON.stringify({ invalid: [], missing: [{}] }) },
     { status: 0, stdout: 'OK' },
