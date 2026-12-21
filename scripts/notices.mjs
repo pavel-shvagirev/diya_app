@@ -1,6 +1,7 @@
 // Keep legal text readable without an ASAR extractor. Never copy a dependency directory.
 import { ok } from 'node:assert/strict';
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,6 +32,16 @@ export function copyNotices(dir) {
   for (const [name, source] of Object.entries(files)) copyFileSync(source, join(dir, name));
 }
 
+export function verifyPackagePaths(paths) {
+  for (const raw of paths) {
+    const path = raw.replaceAll('\\', '/').replace(/^\//, '');
+    const local = /(^|\/)(?:\.etc|plans|\.env(?:\.[^/]*)?)(\/|$)/i.test(path);
+    const build = /^node_modules\/better-sqlite3\/build(\/|$)/i.test(path);
+    const privateFile = /\.(?:map|pem|p12|pfx|key|log|sqlite3?)$/i.test(path);
+    ok(!local && !build && !privateFile, 'Unexpected package entry');
+  }
+}
+
 export function verifyNotices(dir) {
   for (const [name, source] of Object.entries(files)) {
     const text = readFileSync(join(dir, name));
@@ -42,6 +53,9 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const resources = process.argv[2];
   if (resources) {
     verifyNotices(join(resources, 'notices'));
+    const require = createRequire(import.meta.url);
+    const { listPackage } = createRequire(require.resolve('app-builder-lib'))('@electron/asar');
+    verifyPackagePaths(listPackage(join(resources, 'app.asar')));
     const base = process.platform === 'darwin' ? resources : join(resources, '..');
     for (const name of ['LICENSE.electron.txt', 'LICENSES.chromium.html']) {
       ok(readFileSync(join(base, name)).length, `Empty license: ${name}`);

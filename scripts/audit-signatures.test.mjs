@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { verify } from './audit-signatures.mjs';
+import { checkProvenance, verify } from './audit-signatures.mjs';
+
+test('require provenance after upgrades, including scoped packages and nested copies', async () => {
+  const packages = { 'node_modules/a/node_modules/@scope/tool': { version: '2.0.0' } };
+  const policy = { required: ['@scope/tool'], exceptions: ['@scope/tool@1.0.0'] };
+  const url = 'https://registry.npmjs.org/-/npm/v1/attestations/@scope%2ftool@2.0.0';
+  const log = `npm http fetch GET 200 ${url} 20ms (cache miss)`;
+  const read = async key => key === url;
+  await checkProvenance(packages, policy, log, read);
+  await assert.rejects(checkProvenance(packages, policy, '', read), /provenance/);
+  await assert.rejects(
+    checkProvenance(packages, policy, log, async () => false),
+    /provenance/
+  );
+  await checkProvenance({ 'node_modules/@scope/tool': { version: '1.0.0' } }, policy, '', read);
+});
 
 const success = { status: 0, stdout: JSON.stringify({ invalid: [], missing: [] }) };
 const fetchError = { status: 1, stdout: JSON.stringify({ error: { code: 'FETCH_ERROR' } }) };

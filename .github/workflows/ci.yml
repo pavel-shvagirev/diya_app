@@ -66,6 +66,13 @@ jobs:
           else
             node ../baseline/scripts/check-dependencies.mjs
           fi
+      - name: Check repository policy
+        working-directory: candidate
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          node scripts/check-repository.mjs "$BASE"
+          node --test scripts/check-repository.test.mjs
       - run: node scripts/check-dependencies.mjs && node --test scripts/check-dependencies.test.mjs
         working-directory: candidate
       - run: npm audit --include=dev --audit-level=high
@@ -101,10 +108,12 @@ jobs:
           done
           exit 1
       - run: node scripts/audit-signatures.mjs
+      - run: node scripts/build-inputs.mjs
       - run: node --test scripts/tar-compat.test.mjs
       - run: node --test scripts/electron-inputs.test.mjs
       - run: node --test scripts/notices.test.mjs
       - run: node --test scripts/audit-signatures.test.mjs
+      - run: node --test scripts/build-inputs.test.mjs
       - run: npm run lint
       - run: npm run lint:md
       - run: npm run lint:yaml
@@ -162,6 +171,7 @@ jobs:
           done
           exit 1
       - run: node scripts/audit-signatures.mjs
+      - run: node scripts/build-inputs.mjs
       - run: npm run build && npm run native:rebuild:electron
       # The real app against an in-memory Disk, on a virtual display (e2e/smoke.cjs). The runner
       # has no SUID sandbox helper, and the switch must reach Chromium before it starts.

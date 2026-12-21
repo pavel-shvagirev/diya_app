@@ -1,18 +1,75 @@
 // Run before loading any project dependencies. npm 10 returns { invalid, missing } on stdout.
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const transient = new Set(['FETCH_ERROR', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN']);
 
-function audit(attempt) {
+// npm 10 JSON reports invalid signatures, but not packages with no provenance.
+// Require both a lookup in this audit and a SLSA statement in the response npm verified.
+export async function checkProvenance(packages, policy, log, hasStatement) {
+  const urls = new Map();
+  for (const match of log.matchAll(
+    /https:\/\/registry\.npmjs\.org\/-\/npm\/v1\/attestations\/([^\s]+)/g
+  )) {
+    urls.set(decodeURIComponent(match[1]), match[0]);
+  }
+  const checked = new Set();
+  for (const [path, pkg] of Object.entries(packages)) {
+    const name = path.split('node_modules/').at(-1);
+    const id = `${name}@${pkg.version}`;
+    if (!policy.required.includes(name) || policy.exceptions.includes(id) || checked.has(id))
+      continue;
+    if (!urls.has(id) || !(await hasStatement(urls.get(id))))
+      throw new Error(`Missing provenance: ${id}`);
+    checked.add(id);
+  }
+  return checked.size;
+}
+
+async function checkCache(cache, log) {
+  // Use only npm's bundled reader, never dependencies from the candidate's node_modules.
+  const bin = dirname(process.execPath);
+  const modules =
+    process.platform === 'win32' ? join(bin, 'node_modules') : resolve(bin, '../lib/node_modules');
+  const reader = createRequire(import.meta.url)(join(modules, 'npm/node_modules/cacache'));
+  const dir =
+    cache ??
+    execFileSync('npm', ['config', 'get', 'cache'], {
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    }).trim();
+  const policy = JSON.parse(readFileSync(new URL('./provenance.json', import.meta.url), 'utf8'));
+  const { packages } = JSON.parse(readFileSync('node_modules/.package-lock.json', 'utf8'));
+  const count = await checkProvenance(packages, policy, log, async url => {
+    const { data } = await reader.get(
+      join(dir, '_cacache'),
+      `make-fetch-happen:request-cache:${url}`
+    );
+    return JSON.parse(data).attestations.some(({ predicateType, bundle }) => {
+      if (
+        !['https://slsa.dev/provenance/v1', 'https://slsa.dev/provenance/v0.2'].includes(
+          predicateType
+        )
+      )
+        return false;
+      const payload = Buffer.from(bundle.dsseEnvelope.payload, 'base64');
+      return JSON.parse(payload).predicateType === predicateType;
+    });
+  });
+  if (!count) throw new Error('Empty provenance check');
+  console.log(`Verified provenance for ${count} package versions`);
+}
+
+async function audit(attempt) {
   // Do not reuse a malformed response cached by the previous attempt.
   const cache = attempt ? mkdtempSync(join(tmpdir(), 'diya-npm-')) : null;
   try {
-    return spawnSync('npm', ['audit', 'signatures', '--json'], {
+    const result = spawnSync('npm', ['audit', 'signatures', '--json', '--loglevel=http'], {
       encoding: 'utf8',
       shell: process.platform === 'win32',
       env: {
@@ -21,6 +78,8 @@ function audit(attempt) {
         ...(cache ? { npm_config_cache: cache } : {}),
       },
     });
+    if (result.status === 0) await checkCache(cache, result.stderr);
+    return result;
   } finally {
     if (cache) rmSync(cache, { recursive: true, force: true });
   }
@@ -37,7 +96,7 @@ function packageLabel(summary) {
 export async function verify(run = audit, wait = sleep) {
   let refreshedKeys = false;
   for (let attempt = 0; ; attempt++) {
-    const { status, stdout, error } = run(attempt);
+    const { status, stdout, error } = await run(attempt);
     if (error) throw error;
     const report = JSON.parse(stdout);
     const { invalid, missing } = report;

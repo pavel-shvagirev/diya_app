@@ -68,9 +68,10 @@ jobs:
         run: test "$(npm --version)" = 10.9.9
       - run: node scripts/check-dependencies.mjs
       - run: npm audit --include=dev --audit-level=high
-      - name: Install rpm tooling (Linux)
+      - name: Check preinstalled rpm (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
+        shell: bash
+        run: test "$(dpkg-query -W -f='${Version}' rpm)" = '6.0.1-1build1'
       - name: Install dependencies
         shell: bash
         run: |
@@ -81,6 +82,7 @@ jobs:
           done
           exit 1
       - run: node scripts/audit-signatures.mjs
+      - run: node scripts/build-inputs.mjs
       - run: node --test scripts/tar-compat.test.mjs
       - run: node --test scripts/electron-inputs.test.mjs
       - name: Check the tag matches package.json
@@ -90,9 +92,15 @@ jobs:
       - run: npm run build
       # The architecture comes from the matrix: each one is built on a runner of its own kind,
       # so the native module (better-sqlite3) is built, not cross-compiled.
-      - run: npm run ${{ matrix.script }} -- --${{ matrix.arch }}
+      - name: Verify packaging tools and build installers
         shell: bash
-      - name: Check licenses in the unpacked application
+        env:
+          ELECTRON_BUILDER_CACHE: ${{ runner.temp }}/diya-tools
+          ELECTRON_CACHE: ${{ runner.temp }}/diya-electron
+        run: |
+          node scripts/build-inputs.mjs --seed
+          npm run ${{ matrix.script }} -- --${{ matrix.arch }}
+      - name: Check package paths and licenses before upload
         shell: bash
         run: |
           shopt -s nullglob

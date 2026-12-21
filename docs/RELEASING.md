@@ -31,6 +31,11 @@
 После установки проверьте `resources/notices` (на macOS — `Contents/Resources/notices`).
 При изменении зависимостей сверяйте список в `scripts/notices.mjs` с составом приложения.
 
+Release использует новый кеш инструментов. Перед упаковкой `node scripts/build-inputs.mjs --seed`
+проверяет архивы из `scripts/build-inputs.json`. Перед изменением списка сверяйте выпуски
+поставщиков и суммы SHA-256. На машинах Ubuntu нужен `rpm` версии `6.0.1-1build1`.
+Workflow не устанавливает и не обновляет системные пакеты.
+
 Локальная сборка для своей ОС: `npm run dist` (файлы в `release/`). Для rpm в Linux нужен пакет
 `rpm`; dmg собирается только на macOS; установщики Windows — на Windows.
 

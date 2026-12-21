@@ -30,6 +30,11 @@ The Release workflow checks the unpacked application before uploading artifacts.
 After installation check `resources/notices` (`Contents/Resources/notices` on macOS).
 When dependencies change, compare `scripts/notices.mjs` with the packaged components.
 
+Release uses a fresh tool cache. `node scripts/build-inputs.mjs --seed` verifies the archives
+in `scripts/build-inputs.json` before packaging. Review upstream releases and SHA-256 digests
+before changing these pins. The Ubuntu runners must provide `rpm` version `6.0.1-1build1`.
+The workflow does not install or upgrade system packages.
+
 Local build for your OS: `npm run dist` (files appear in `release/`). The rpm target needs the
 `rpm` package on Linux; dmg builds only on macOS; Windows installers build on Windows.
 
