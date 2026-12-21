@@ -99,10 +99,11 @@ jobs:
             echo "npm ci failed (attempt $attempt)"; sleep 20
           done
           exit 1
-      - run: npm audit signatures
+      - run: node scripts/audit-signatures.mjs
       - run: node --test scripts/tar-compat.test.mjs
       - run: node --test scripts/electron-inputs.test.mjs
       - run: node --test scripts/notices.test.mjs
+      - run: node --test scripts/audit-signatures.test.mjs
       - run: npm run lint
       - run: npm run lint:md
       - run: npm run lint:yaml
@@ -159,7 +160,7 @@ jobs:
             echo "npm ci failed (attempt $attempt)"; sleep 20
           done
           exit 1
-      - run: npm audit signatures
+      - run: node scripts/audit-signatures.mjs
       - run: npm run build && npm run native:rebuild:electron
       # The real app against an in-memory Disk, on a virtual display (e2e/smoke.cjs). The runner
       # has no SUID sandbox helper, and the switch must reach Chromium before it starts.

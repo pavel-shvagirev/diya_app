@@ -15,6 +15,9 @@ npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests
 npm run e2e          # the real app against an in-memory Disk (needs a display)
 ```
 
+CI retries signature checks after fetch errors with a fresh cache after 20 and 40 seconds.
+Invalid or missing required signatures stop the build without a retry.
+
 Stop if `npm audit signatures` fails. Registry signatures and available provenance attestations
 help verify package origin, not whether the code is safe.
 

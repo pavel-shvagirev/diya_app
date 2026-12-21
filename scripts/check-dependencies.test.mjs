@@ -41,10 +41,11 @@ test('CI installs without lifecycle scripts and checks the full dependency tree'
     const yaml = readFileSync(`.github/workflows/${workflow}.yml`, 'utf8');
     const installs = yaml.match(/^ +npm ci .*$/gm) ?? [];
     assert.ok(installs.length > 0);
-    for (const step of yaml.split('      - name: Install dependencies').slice(1)) {
-      assert.match(step, /exit 1\n      - run: npm audit signatures\n/);
+    const steps = yaml.split('      - name: Install dependencies').slice(1);
+    assert.equal(steps.length, installs.length);
+    for (const step of steps) {
+      assert.match(step, /exit 1\n      - run: node scripts\/audit-signatures\.mjs\n/);
     }
-    assert.equal(yaml.match(/- run: npm audit signatures$/gm)?.length, installs.length);
     for (const line of installs) assert.match(line, /--ignore-scripts\b/);
     assert.match(yaml, /run: npm audit --include=dev --audit-level=high$/m);
     assert.match(yaml, /node --test scripts\/tar-compat.test.mjs/);

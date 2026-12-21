@@ -79,7 +79,7 @@ jobs:
             echo "npm ci failed (attempt $attempt)"; sleep 20
           done
           exit 1
-      - run: npm audit signatures
+      - run: node scripts/audit-signatures.mjs
       - run: node --test scripts/tar-compat.test.mjs
       - run: node --test scripts/electron-inputs.test.mjs
       - name: Check the tag matches package.json
