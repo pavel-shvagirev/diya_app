@@ -7,22 +7,29 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      target:
+        description: Installer target for a branch dry run
+        type: choice
+        default: all
+        options: [all, macos-arm64, linux-x64, linux-arm64, windows-x64, windows-arm64]
 
 permissions:
   contents: read
 
 jobs:
-  # A tag must not release a commit whose CI failed or is still running.
-  # A manual run (a dry run of the builds) skips this check.
-  ci-green:
-    name: CI is green on this commit
-    if: startsWith(github.ref, 'refs/tags/v')
+  preflight:
+    name: Check release inputs
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
+      contents: read
       actions: read
     steps:
       - name: Look up the CI run of the tagged commit
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -34,25 +41,35 @@ jobs:
             echo "::error::CI has not passed on ${GITHUB_SHA}. Wait, then re-run this workflow."
             exit 1
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - shell: bash
+        run: test "$(npm --version)" = 10.9.9
+      - run: node scripts/check-dependencies.mjs
+      - name: Check the tag matches package.json
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm audit --include=dev --audit-level=high
+      - id: targets
+        env:
+          TARGET: ${{ inputs.target || 'all' }}
+        run: node scripts/release-matrix.mjs >> "$GITHUB_OUTPUT"
 
   build:
     name: Build (${{ matrix.os }}, ${{ matrix.arch }})
-    needs: ci-green
-    if: >-
-      ${{ !cancelled() &&
-      (needs.ci-green.result == 'success' || needs.ci-green.result == 'skipped') }}
+    needs: preflight
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 2
-      matrix:
-        include:
-          - { os: ubuntu-26.04, arch: x64, script: 'dist:linux' }
-          - { os: ubuntu-26.04-arm, arch: arm64, script: 'dist:linux' }
-          - { os: macos-latest, arch: arm64, script: 'dist:mac' }
-          - { os: windows-latest, arch: x64, script: 'dist:win' }
-          - { os: windows-11-arm, arch: arm64, script: 'dist:win' }
+      matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
     env:
       # No certificate is used: do not look for a signing identity.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -67,7 +84,6 @@ jobs:
       - shell: bash
         run: test "$(npm --version)" = 10.9.9
       - run: node scripts/check-dependencies.mjs
-      - run: npm audit --include=dev --audit-level=high
       - name: Check preinstalled rpm (Linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -85,10 +101,6 @@ jobs:
       - run: node scripts/build-inputs.mjs
       - run: node --test scripts/tar-compat.test.mjs
       - run: node --test scripts/electron-inputs.test.mjs
-      - name: Check the tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
       - run: npm run build
       # The architecture comes from the matrix: each one is built on a runner of its own kind,
       # so the native module (better-sqlite3) is built, not cross-compiled.
@@ -122,7 +134,7 @@ jobs:
   publish:
     name: Draft release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

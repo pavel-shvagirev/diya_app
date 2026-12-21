@@ -5,6 +5,27 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { checkNative, seed } from './build-inputs.mjs';
+import { releaseMatrix } from './release-matrix.mjs';
+
+test('only manual branch builds can select a single target', () => {
+  const all = releaseMatrix('push', 'refs/tags/v1', 'macos-arm64');
+  assert.equal(all.include.length, 5);
+  assert.deepEqual(releaseMatrix('workflow_dispatch', 'refs/heads/main', 'all'), all);
+  assert.deepEqual(releaseMatrix('workflow_dispatch', 'refs/heads/main', 'macos-arm64'), {
+    include: [{ os: 'macos-latest', arch: 'arm64', script: 'dist:mac' }],
+  });
+  assert.throws(() => releaseMatrix('workflow_dispatch', 'refs/tags/v1', 'macos-arm64'));
+  assert.throws(() => releaseMatrix('workflow_dispatch', 'refs/heads/main', 'unknown'));
+});
+
+test('release audit gates the matrix and only tag pushes can publish', () => {
+  const yaml = readFileSync('.github/workflows/release.yml', 'utf8');
+  const [before, after] = yaml.split('\n  build:');
+  assert.match(before, /preflight:[^]*npm audit --include=dev --audit-level=high/);
+  assert.match(after, /needs: preflight/);
+  assert.match(after, /matrix: .*fromJSON\(needs.preflight.outputs.matrix\)/);
+  assert.match(after, /publish:[^]*if: github.event_name == 'push' && startsWith/);
+});
 
 test('reject missing, extra or modified native modules before loading them', () => {
   const file = 'fixture.node';

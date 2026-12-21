@@ -56,6 +56,14 @@ test('CI installs without lifecycle scripts and checks the full dependency tree'
   }
 });
 
+test('all packaging tools use the reviewed plist release', () => {
+  const entries = Object.entries(lock.packages).filter(([path]) => path.endsWith('/plist'));
+  assert.deepEqual(
+    entries.map(([, pkg]) => pkg.version),
+    ['5.2.2']
+  );
+});
+
 test('unused hook approvals do not prevent removing a package', () => {
   const next = structuredClone(lock);
   delete next.packages['node_modules/fsevents'];

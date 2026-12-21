@@ -56,13 +56,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          # First policy PR: allow only the reviewed manifests on the pre-policy base.
-          if [[ $BASE == 11f3fb7ee0e5c3681b81055ef4227315265f2ec4 ]]; then
-            shasum -a 256 -c - <<'SUMS'
-            ff81eb6777cae71fafefb66f180387b6e50a4a2ab7f0311145bc3324e7e28904  package.json
-            4a87584b043abf23dd2e492426ca1362eb2323d46bc5c76f56faf669cb25143a  package-lock.json
-          SUMS
+          # One-time transition: the base policy predates the reviewed plist override.
+          if [[ $BASE == 16dbc6ba1226687ab86602715061fc3e47ec7d9c ]]; then
             test ! -e npm-shrinkwrap.json && test ! -e .npmrc || exit 1
+            test ! -L package.json && test ! -L package-lock.json || exit 1
+            shasum -a 256 -c - <<'SUMS'
+            905306972d5ce3469a0f237df317ce166bbaa1e23d6156bbdb67f5725dea4140  package.json
+            662b54c97eac366df0a1af692f30b834656d34172b0f650246387cc154edabd6  package-lock.json
+          SUMS
           else
             node ../baseline/scripts/check-dependencies.mjs
           fi
