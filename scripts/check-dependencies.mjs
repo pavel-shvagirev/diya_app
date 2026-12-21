@@ -1,6 +1,6 @@
 // Run directly with Node, before npm reads project configuration or installs anything.
 import { deepStrictEqual, ok } from 'node:assert/strict';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import fs, { constants, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,13 +68,23 @@ export function check(manifest, lock) {
   }
 }
 
+export function readManifest(path) {
+  const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const fd = fs.openSync(path, flags);
+  try {
+    // Windows lacks O_NOFOLLOW. Match the directory entry to the open file on all hosts.
+    const file = fs.fstatSync(fd, { bigint: true });
+    const entry = fs.lstatSync(path, { bigint: true });
+    ok(file.isFile() && entry.isFile() && file.dev === entry.dev && file.ino === entry.ino);
+    return JSON.parse(fs.readFileSync(fd, 'utf8'));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const read = path => {
-    ok(lstatSync(path).isFile(), `Expected a regular file: ${path}`);
-    return JSON.parse(readFileSync(path, 'utf8'));
-  };
   for (const path of ['npm-shrinkwrap.json', '.npmrc']) {
     ok(!existsSync(path), `Unexpected npm configuration: ${path}`);
   }
-  check(read('package.json'), read('package-lock.json'));
+  check(readManifest('package.json'), readManifest('package-lock.json'));
 }

@@ -1,13 +1,35 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 
-import { check } from './check-dependencies.mjs';
+import { readManifest, check } from './check-dependencies.mjs';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const manifest = read('package.json');
 const lock = read('package-lock.json');
+
+test('replacing a path after inspection cannot change the manifest read', t => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'diya-input-'));
+  const path = join(dir, 'input.json');
+  const original = fs.lstatSync;
+  t.after(() => {
+    t.mock.restoreAll();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  fs.writeFileSync(path, '1');
+  t.mock.method(fs, 'lstatSync', (file, options) => {
+    const info = original(file, options);
+    if (file === path) {
+      fs.renameSync(path, join(dir, 'old.json'));
+      fs.writeFileSync(path, '2');
+    }
+    return info;
+  });
+  assert.equal(readManifest(path), 1);
+});
 
 test('the repository passes before npm install', () => {
   const result = spawnSync(process.execPath, ['scripts/check-dependencies.mjs']);
