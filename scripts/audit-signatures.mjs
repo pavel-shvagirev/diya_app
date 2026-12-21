@@ -1,5 +1,6 @@
 // Run before loading any project dependencies. npm 10 returns { invalid, missing } on stdout.
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,12 +39,60 @@ export async function checkProvenance(packages, policy, log, hasStatement) {
   return checked.size;
 }
 
-async function checkCache(cache, log) {
+function npmModule(name) {
   // Use only npm's bundled reader, never dependencies from the candidate's node_modules.
   const bin = dirname(process.execPath);
   const modules =
     process.platform === 'win32' ? join(bin, 'node_modules') : resolve(bin, '../lib/node_modules');
-  const reader = createRequire(import.meta.url)(join(modules, 'npm/node_modules/cacache'));
+  return createRequire(import.meta.url)(join(modules, 'npm/node_modules', name));
+}
+
+// Exact responses previously verified by npm. Never supply keys or edit signed content.
+const pinned = new Map([
+  ['pkijs@3.4.3', 'f0c43cf13f8cd8fd64a0c243f04b03c182d5df68218efcfaec93c675cc3f2369'],
+  ['semver@5.7.3', 'df819950342c383c77d42ff5ebfdaf43ed446d303fc282664a0c1f34677cb41a'],
+  ['electron-publish@26.18.0', '245ea15e2a48a51a4be4c4bc1ff4b19bf9f209cdc78d086924e906a3611f672c'],
+]);
+
+export function verifyBundle(id, data) {
+  if (createHash('sha256').update(data).digest('hex') !== pinned.get(id))
+    throw new Error('Unexpected npm attestation digest');
+}
+
+// A fresh local cache alone can still get the same incomplete CDN response. Request a
+// distinct URL on the same registry, then let npm verify the original bytes as usual.
+async function refresh(cache, id, attempt) {
+  const dir = join(cache, '_cacache');
+  const url = `https://registry.npmjs.org/-/npm/v1/attestations/${id}`;
+  const source = `${url}?verify=${attempt}`;
+  const reader = npmModule('cacache');
+  const fetch = npmModule('make-fetch-happen');
+  let data;
+  try {
+    const response = await fetch(source, {
+      cachePath: dir,
+      redirect: 'error',
+      retry: 0,
+      timeout: 15000,
+      size: 65536,
+    });
+    if (!response.ok) throw new Error('Registry unavailable');
+    data = await response.buffer();
+  } catch {
+    // No alternate response: npm must still fetch and verify the canonical URL.
+    console.warn(`Could not refresh ${id}; using the standard npm lookup`);
+    return;
+  }
+  verifyBundle(id, data);
+  const prefix = 'make-fetch-happen:request-cache:';
+  const entry = await reader.get.info(dir, prefix + source);
+  if (!entry) return;
+  const { metadata } = entry;
+  await reader.put(dir, prefix + url, data, { metadata: { ...metadata, url } });
+}
+
+async function checkCache(cache, log) {
+  const reader = npmModule('cacache');
   const dir =
     cache ??
     execFileSync('npm', ['config', 'get', 'cache'], {
@@ -72,16 +121,18 @@ async function checkCache(cache, log) {
   console.log(`Verified provenance for ${count} package versions`);
 }
 
-async function audit(attempt) {
+async function audit(attempt, ids) {
   // Do not reuse a malformed response cached by the previous attempt.
   const cache = attempt ? mkdtempSync(join(tmpdir(), 'diya-npm-')) : null;
   try {
+    for (const id of ids) await refresh(cache, id, attempt);
     const result = spawnSync('npm', ['audit', 'signatures', '--json', '--loglevel=http'], {
       encoding: 'utf8',
       shell: process.platform === 'win32',
       env: {
         ...process.env,
-        npm_config_maxsockets: ['4', '2', '1'][attempt],
+        // A pinned refresh starts with an empty cache and must fetch the entire tree.
+        npm_config_maxsockets: ids.size ? '8' : ['4', '2', '1'][attempt],
         ...(cache ? { npm_config_cache: cache } : {}),
       },
     });
@@ -93,23 +144,24 @@ async function audit(attempt) {
 }
 
 // Log the package identifier only, never raw registry content or signed URLs.
-function packageLabel(summary) {
+function packageId(summary) {
   const match = String(summary ?? '').match(
     /(?:^|\/attestations\/)((?:@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+[\w.+-]*)(?:\s|$)/
   );
-  return match ? ` (${match[1]})` : '';
+  return match?.[1];
 }
 
 function keySource(summary) {
   const text = String(summary ?? '');
-  if (text.includes(' has a registry signature')) return ' [registry]';
-  if (text.includes(' has attestations')) return ' [attestation]';
+  if (text.includes(' has a registry signature')) return 'registry';
+  if (text.includes(' has attestations')) return 'attestation';
   return '';
 }
 
 export async function verify(run = audit, wait = sleep) {
+  const ids = new Set();
   for (let attempt = 0; ; attempt++) {
-    const { status, stdout, error } = await run(attempt);
+    const { status, stdout, error } = await run(attempt, ids);
     if (error) throw error;
     const report = JSON.parse(stdout);
     const { invalid, missing } = report;
@@ -122,7 +174,10 @@ export async function verify(run = audit, wait = sleep) {
     const code = report.error?.code;
     const summary = report.error?.summary;
     const source = code === 'EMISSINGSIGNATUREKEY' ? keySource(summary) : '';
-    const reason = `${code ?? 'unexpected result'}${packageLabel(summary)}${source}`;
+    const id = packageId(summary);
+    if (pinned.has(id) && (source === 'attestation' || code === 'FETCH_ERROR')) ids.add(id);
+    const label = source ? ` [${source}]` : '';
+    const reason = `${code ?? 'unexpected result'}${id ? ` (${id})` : ''}${label}`;
     if (status !== 1 || invalid || missing || attempt >= 2 || !transient.has(code)) {
       throw new Error(`npm audit signatures failed: ${reason}`);
     }

@@ -17,7 +17,10 @@ npm run e2e          # the real app against an in-memory Disk (needs a display)
 
 If a fetch fails or npm cannot find a signing key, CI repeats the full check with a fresh
 cache after 20 and 40 seconds. The build stops if the third attempt fails.
-Invalid or missing required signatures stop the build without a retry.
+For known attestation fetch or key lookup failures, a retry requests the same registry URL
+with a different query string. Only responses matching the pinned SHA-256 enter the fresh
+cache. npm still verifies the signatures and attestations. Invalid or missing required
+signatures stop the build without a retry.
 
 CI runs `node scripts/audit-signatures.mjs` with the pinned npm version. It checks SLSA
 provenance for the package names in `scripts/provenance.json`, including upgrades. Review

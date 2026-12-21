@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkProvenance, verify } from './audit-signatures.mjs';
+import { checkProvenance, verify, verifyBundle } from './audit-signatures.mjs';
 
 test('require provenance after upgrades, including scoped packages and nested copies', async () => {
   const packages = { 'node_modules/a/node_modules/@scope/tool': { version: '2.0.0' } };
@@ -38,6 +38,25 @@ const missingKey = {
     error: { code: 'EMISSINGSIGNATUREKEY', summary: 'example@1.2.3 has attestations' },
   }),
 };
+
+test('only refresh pinned attestation responses on a fresh retry', async () => {
+  const retries = [];
+  const failures = ['pkijs@3.4.3', 'semver@5.7.3'];
+  await verify(
+    (attempt, ids) => {
+      retries.push([...ids]);
+      if (attempt === 2) return success;
+      return {
+        ...missingKey,
+        stdout: missingKey.stdout.replace('example@1.2.3', failures[attempt]),
+      };
+    },
+    () => {}
+  );
+  assert.deepEqual(retries, [[], ['pkijs@3.4.3'], failures]);
+  assert.throws(() => verifyBundle('pkijs@3.4.3', Buffer.from('OK')), /digest/);
+  assert.throws(() => verifyBundle('unknown@1.0.0', Buffer.from('OK')), /digest/);
+});
 
 test('a missing key requires a new successful verification', async () => {
   const attempts = [];
