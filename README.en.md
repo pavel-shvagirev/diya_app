@@ -58,25 +58,41 @@ Unofficial desktop client for [Yandex Disk](https://disk.yandex.com/): a compact
 
 ## Install
 
-Download the file for your system from the
-[Releases](https://github.com/pavel-shvagirev/diya_app/releases) page.
-
-| System  | File                                                                 | Notes                                                                                                                                                                                                                                                           |
-| ------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS   | `.dmg` (Apple Silicon)                                               | Not notarized. First start: System Settings → Privacy & Security → **Open Anyway** (older macOS: right-click → Open), or `xattr -dr com.apple.quarantine "/Applications/Diya.app"`.                                                                             |
-| Windows | `…-win-x64.exe` or `…-win-arm64.exe` (installer), `…-portable.exe`   | Not signed: SmartScreen shows "unknown publisher" (More info → Run anyway).                                                                                                                                                                                     |
-| Linux   | `.AppImage`, `.deb`, `.rpm` (x64 and arm64; built for Ubuntu 26.04+) | AppImage: `chmod +x *.AppImage && ./*.AppImage` (nothing else to install); on Linux the app icon in the dock needs the `.deb`/`.rpm` (an AppImage is not installed, so the desktop has no icon for it); `sudo apt install ./*.deb`, `sudo dnf install ./*.rpm`. |
+Download the file and `SHA256SUMS.txt` from the same [release](https://github.com/pavel-shvagirev/diya_app/releases).
+**Verify the file before installing.** macOS builds have an ad-hoc signature and are not notarized.
+Windows builds have no publisher signature. GitHub verifies build origin, not code safety.
 
 ### Verify the download
 
-The installers are not code-signed, so check what you downloaded. Each release has `SHA256SUMS.txt`
-and a signed build attestation made by the release workflow.
+These examples use v0.2.8. Substitute your exact filename and release tag throughout.
+In the download directory, run the command for your system:
 
 ```sh
-shasum -a 256 -c SHA256SUMS.txt --ignore-missing   # macOS, Linux (sha256sum -c on Linux)
-Get-FileHash .\diya-<version>-win-x64.exe -Algorithm SHA256   # Windows PowerShell: compare by eye
-gh attestation verify <file> --repo pavel-shvagirev/diya_app   # GitHub CLI: built by this repository
+# macOS
+shasum -a 256 diya-0.2.8-mac-arm64.dmg
+# Linux
+sha256sum diya-0.2.8-linux-aarch64.rpm
 ```
+
+```powershell
+Get-FileHash .\diya-0.2.8-win-x64.exe -Algorithm SHA256
+```
+
+Compare the SHA-256 with the entry for that exact filename in `SHA256SUMS.txt`, ignoring case.
+Then verify the build attestation for the same file with [GitHub CLI](https://cli.github.com/)
+(Linux arm64 example):
+
+```sh
+gh attestation verify diya-0.2.8-linux-aarch64.rpm --repo pavel-shvagirev/diya_app --signer-workflow pavel-shvagirev/diya_app/.github/workflows/release.yml --source-ref refs/tags/v0.2.8
+```
+
+If the entry is missing, the hash differs or verification fails, **do not run the file**.
+Keep system protections enabled. After verification:
+
+- macOS (Apple Silicon): open the DMG and drag Diya to Applications.
+- Windows (x64 or arm64): use the installer or the `-portable.exe` build.
+- Linux (Ubuntu 26.04+): open the DEB or RPM in your distribution’s package manager as appropriate.
+  For AppImage, mark the verified file as executable in its properties and open it.
 
 ## Sign in
 
@@ -121,10 +137,13 @@ To remove: delete the entry (Login Items list, the shortcut, the `.desktop` file
 
 ## Build from source
 
-Node.js 22 or newer.
+Use Node.js 22.24.0 (`.nvmrc`) and npm 10.9.9 to match CI.
 
 ```sh
-npm ci
+node scripts/check-dependencies.mjs
+npm ci --ignore-scripts --no-audit --no-fund
+npm run prepare
+npm run native:rebuild:node
 npm start          # build and run
 npm run check      # lint (code, Markdown, YAML) + typecheck + format + tests
 npm run e2e        # the real app against an in-memory Disk (needs a display)

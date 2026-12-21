@@ -9,6 +9,8 @@
    `npm version X.Y.Z --no-git-tag-version`), а в `CHANGELOG.en.md` и `CHANGELOG.md` переименуйте
    `[Не выпущено]` / `[Unreleased]` в `[X.Y.Z] - дата` и оставьте над ним пустой раздел.
 2. `npm run check` должен проходить, CI на `main` — быть зелёным на всех трёх системах.
+   До создания тега выполните `npm audit --include=dev --audit-level=high`. При ошибке или
+   замечаниях High/Critical остановитесь: исключений нет ни в CI, ни при сборке релиза.
 3. По желанию пробный прогон: **Actions → Release → Run workflow** на `main` собирает все
    установщики без тега и без релиза; скачайте их из артефактов прогона и попробуйте.
 4. Тег и пуш: `git tag vX.Y.Z && git push origin vX.Y.Z` (тег должен совпадать с версией в
@@ -33,8 +35,6 @@
 - Windows: без подписи.
 - CI задаёт `CSC_IDENTITY_AUTO_DISCOVERY: 'false'`, сертификаты не подхватываются.
 
-Подпись Developer ID и нотаризация: добавьте в окружение workflow `CSC_LINK`, `CSC_KEY_PASSWORD`
-(сертификаты macOS и Windows) и для нотаризации `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`,
-`APPLE_TEAM_ID`; уберите `CSC_IDENTITY_AUTO_DISCOVERY: 'false'`, `mac.identity` и entitlement
-`com.apple.security.cs.disable-library-validation` в `build/entitlements.mac.plist`.
-Подробнее: <https://www.electron.build/> (раздел «Code Signing»).
+Сертификаты издателя не используются. До публикации проверьте каждый файл по инструкции
+[в README](../README.md#проверка-скачанного-файла). Сверьте также SHA исходного коммита
+через `--source-digest` в `gh attestation verify`. При ошибке оставьте релиз черновиком.

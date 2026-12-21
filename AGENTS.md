@@ -28,7 +28,10 @@ touching UI.
 ## Commands
 
 ```sh
-npm ci
+node scripts/check-dependencies.mjs
+npm ci --ignore-scripts --no-audit --no-fund
+npm run prepare
+npm run native:rebuild:node
 npm start                 # build + run (rebuilds better-sqlite3 for Electron)
 npm run check             # THE gate: lint (code, md, yaml) + types + prettier + tests
 npm test                  # vitest (pretest rebuilds better-sqlite3 for Node)

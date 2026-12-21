@@ -5,13 +5,29 @@
 ## Подготовка
 
 ```sh
-npm ci
+node scripts/check-dependencies.mjs
+npm ci --ignore-scripts --no-audit --no-fund
+npm run prepare
+npm run native:rebuild:node
 npm start            # собрать и запустить
 npm run check        # линтер (код, Markdown, YAML) + типы + формат + тесты
 npm run e2e          # настоящее приложение против Диска в памяти (нужен дисплей)
 ```
 
-Node.js 22+. `npm test` пересобирает `better-sqlite3` под Node, `npm start` — под Electron; если
+Проверяйте зависимости до установки. `--ignore-scripts` отключает автоматические скрипты npm.
+После проверки исходников `npm run prepare` включает локальные хуки, а отдельная команда
+пересобирает SQLite. Это не изолирует код, который затем запускают сборка и тесты.
+
+В PR также действует проверка из базовой ветки. Новые разрешения для установочных скриптов
+согласуйте отдельным изменением. Прямые зависимости фиксируются точно. CI и сборка релизов
+блокируют High и Critical во всём дереве.
+До установки: `node --test scripts/check-dependencies.test.mjs`.
+После установки: `node --test scripts/tar-compat.test.mjs`. При обновлении app-builder-lib и
+@electron/rebuild пересмотрите ограничения tar и node-gyp и проверьте сборки всех платформ.
+
+В CI используются Node.js 22.24.0 и npm 10.9.9.
+
+`npm test` пересобирает `better-sqlite3` под Node, `npm start` — под Electron; если
 после переключения появляется ошибка нативного модуля, выполните `npm run native:rebuild:node`
 или `npm run native:rebuild:electron`.
 
