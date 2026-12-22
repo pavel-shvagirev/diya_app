@@ -39,7 +39,7 @@ export async function checkProvenance(packages, policy, log, hasStatement) {
   return checked.size;
 }
 
-function npmModule(name) {
+export function npmModule(name) {
   // Use only npm's bundled reader, never dependencies from the candidate's node_modules.
   const bin = dirname(process.execPath);
   const modules =
@@ -59,36 +59,24 @@ export function verifyBundle(id, data) {
     throw new Error('Unexpected npm attestation digest');
 }
 
-// A fresh local cache alone can still get the same incomplete CDN response. Request a
-// distinct URL on the same registry, then let npm verify the original bytes as usual.
-async function refresh(cache, id, attempt) {
-  const dir = join(cache, '_cacache');
-  const url = `https://registry.npmjs.org/-/npm/v1/attestations/${id}`;
-  const source = `${url}?verify=${attempt}`;
-  const reader = npmModule('cacache');
-  const fetch = npmModule('make-fetch-happen');
-  let data;
-  try {
-    const response = await fetch(source, {
-      cachePath: dir,
-      redirect: 'error',
-      retry: 0,
-      timeout: 15000,
-      size: 65536,
+// npm 10 reads these immutable responses from its private retry cache. A digest only
+// identifies the input: npm must still verify both publish and SLSA attestations.
+export async function seedAttestations(cache) {
+  const store = npmModule('cacache');
+  for (const id of pinned.keys()) {
+    const data = readFileSync(new URL(`./attestations/${id}.attestation`, import.meta.url));
+    verifyBundle(id, data);
+    const url = `https://registry.npmjs.org/-/npm/v1/attestations/${id}`;
+    await store.put(join(cache, '_cacache'), `make-fetch-happen:request-cache:${url}`, data, {
+      metadata: {
+        url,
+        time: Date.now(),
+        options: { compress: true },
+        reqHeaders: {},
+        resHeaders: { 'cache-control': 'max-age=3600', 'content-type': 'application/json' },
+      },
     });
-    if (!response.ok) throw new Error('Registry unavailable');
-    data = await response.buffer();
-  } catch {
-    // No alternate response: npm must still fetch and verify the canonical URL.
-    console.warn(`Could not refresh ${id}; using the standard npm lookup`);
-    return;
   }
-  verifyBundle(id, data);
-  const prefix = 'make-fetch-happen:request-cache:';
-  const entry = await reader.get.info(dir, prefix + source);
-  if (!entry) return;
-  const { metadata } = entry;
-  await reader.put(dir, prefix + url, data, { metadata: { ...metadata, url } });
 }
 
 async function checkCache(cache, log) {
@@ -121,18 +109,17 @@ async function checkCache(cache, log) {
   console.log(`Verified provenance for ${count} package versions`);
 }
 
-async function audit(attempt, ids) {
+async function audit(attempt) {
   // Do not reuse a malformed response cached by the previous attempt.
   const cache = attempt ? mkdtempSync(join(tmpdir(), 'diya-npm-')) : null;
   try {
-    for (const id of ids) await refresh(cache, id, attempt);
+    if (cache) await seedAttestations(cache);
     const result = spawnSync('npm', ['audit', 'signatures', '--json', '--loglevel=http'], {
       encoding: 'utf8',
       shell: process.platform === 'win32',
       env: {
         ...process.env,
-        // A pinned refresh starts with an empty cache and must fetch the entire tree.
-        npm_config_maxsockets: ids.size ? '8' : ['4', '2', '1'][attempt],
+        npm_config_maxsockets: cache ? '8' : '4',
         ...(cache ? { npm_config_cache: cache } : {}),
       },
     });
@@ -159,9 +146,8 @@ function keySource(summary) {
 }
 
 export async function verify(run = audit, wait = sleep) {
-  const ids = new Set();
   for (let attempt = 0; ; attempt++) {
-    const { status, stdout, error } = await run(attempt, ids);
+    const { status, stdout, error } = await run(attempt);
     if (error) throw error;
     const report = JSON.parse(stdout);
     const { invalid, missing } = report;
@@ -175,7 +161,6 @@ export async function verify(run = audit, wait = sleep) {
     const summary = report.error?.summary;
     const source = code === 'EMISSINGSIGNATUREKEY' ? keySource(summary) : '';
     const id = packageId(summary);
-    if (pinned.has(id) && (source === 'attestation' || code === 'FETCH_ERROR')) ids.add(id);
     const label = source ? ` [${source}]` : '';
     const reason = `${code ?? 'unexpected result'}${id ? ` (${id})` : ''}${label}`;
     if (status !== 1 || invalid || missing || attempt >= 2 || !transient.has(code)) {

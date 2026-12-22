@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkProvenance, verify, verifyBundle } from './audit-signatures.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  checkProvenance,
+  verify,
+  verifyBundle,
+  seedAttestations,
+  npmModule,
+} from './audit-signatures.mjs';
 
 test('require provenance after upgrades, including scoped packages and nested copies', async () => {
   const packages = { 'node_modules/a/node_modules/@scope/tool': { version: '2.0.0' } };
@@ -39,21 +49,21 @@ const missingKey = {
   }),
 };
 
-test('only refresh pinned attestation responses on a fresh retry', async () => {
-  const retries = [];
-  const failures = ['pkijs@3.4.3', 'semver@5.7.3'];
-  await verify(
-    (attempt, ids) => {
-      retries.push([...ids]);
-      if (attempt === 2) return success;
-      return {
-        ...missingKey,
-        stdout: missingKey.stdout.replace('example@1.2.3', failures[attempt]),
-      };
-    },
-    () => {}
-  );
-  assert.deepEqual(retries, [[], ['pkijs@3.4.3'], failures]);
+test('a fresh retry cache serves all pinned responses offline, never another version', async t => {
+  const cache = mkdtempSync(join(tmpdir(), 'diya-attest-'));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  await seedAttestations(cache);
+  const fetch = npmModule('make-fetch-happen');
+  const get = id =>
+    fetch(`https://registry.npmjs.org/-/npm/v1/attestations/${id}`, {
+      cachePath: join(cache, '_cacache'),
+      cache: 'only-if-cached',
+    });
+  for (const id of ['pkijs@3.4.3', 'semver@5.7.3', 'electron-publish@26.18.0']) {
+    const response = await get(id);
+    verifyBundle(id, await response.buffer());
+  }
+  await assert.rejects(get('pkijs@3.4.4'), { code: 'ENOTCACHED' });
   assert.throws(() => verifyBundle('pkijs@3.4.3', Buffer.from('OK')), /digest/);
   assert.throws(() => verifyBundle('unknown@1.0.0', Buffer.from('OK')), /digest/);
 });

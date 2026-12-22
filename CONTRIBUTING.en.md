@@ -17,10 +17,11 @@ npm run e2e          # the real app against an in-memory Disk (needs a display)
 
 If a fetch fails or npm cannot find a signing key, CI repeats the full check with a fresh
 cache after 20 and 40 seconds. The build stops if the third attempt fails.
-For known attestation fetch or key lookup failures, a retry requests the same registry URL
-with a different query string. Only responses matching the pinned SHA-256 enter the fresh
-cache. npm still verifies the signatures and attestations. Invalid or missing required
-signatures stop the build without a retry.
+On retries, `scripts/attestations/` supplies the original public npm responses for three
+exact versions. The source is `https://registry.npmjs.org/-/npm/v1/attestations/<name>@<version>`.
+Check the pinned SHA-256 before caching. npm still verifies the signatures and attestations.
+Never reuse these files for other versions. Remove obsolete files and pins together.
+Invalid or missing required signatures stop the build without a retry.
 
 CI runs `node scripts/audit-signatures.mjs` with the pinned npm version. It checks SLSA
 provenance for the package names in `scripts/provenance.json`, including upgrades. Review
