@@ -99,6 +99,7 @@
     "magic-string",
     "magicast",
     "nanoid",
+    "napi-windows-process-start-time",
     "node-abi",
     "node-addon-api",
     "node-gyp",

@@ -56,6 +56,22 @@ test('CI installs without lifecycle scripts and checks the full dependency tree'
   }
 });
 
+test('CodeQL init and analyze use one pinned revision and update together', () => {
+  const workflow = readFileSync('.github/workflows/codeql.yml', 'utf8');
+  const pins = [
+    ...workflow.matchAll(/uses: github\/codeql-action\/(init|analyze)@([a-f0-9]{40})\b/g),
+  ];
+  assert.deepEqual(
+    pins.map(match => match[1]),
+    ['init', 'analyze']
+  );
+  assert.equal(pins[0][2], pins[1][2]);
+  const updates = readFileSync('.github/dependabot.yml', 'utf8').split(
+    'package-ecosystem: github-actions'
+  )[1];
+  assert.match(updates, /patterns: *\n +- ['"]github\/codeql-action\*['"]/);
+});
+
 test('all packaging tools use the reviewed plist release', () => {
   const entries = Object.entries(lock.packages).filter(([path]) => path.endsWith('/plist'));
   assert.deepEqual(
