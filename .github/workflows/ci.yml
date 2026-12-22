@@ -56,13 +56,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          # One-time transition for the reviewed minimatch overrides and optional peer metadata.
-          if [[ $BASE == 2edca36dad351e75f8ca27c081dec6bbcfd52265 ]]; then
+          # One-time transition for the reviewed app-builder-lib semver override.
+          if [[ $BASE == bb8c48c9afe5230b8b3d467da47a0919acf6334c ]]; then
             test ! -e npm-shrinkwrap.json && test ! -e .npmrc || exit 1
             test ! -L package.json && test ! -L package-lock.json || exit 1
             shasum -a 256 -c - <<'SUMS'
-            8887c0f9101e5a25996a35ebd78b7eb9beb633907678005ba35ccef0b89ff0aa  package.json
-            e7609066aa8c391c09532f04ecbe33c98812fb65ab72c771f44bbcd87fe91eb0  package-lock.json
+            a609fe57f75c3d84dc66df333338a44b968df6676335fba3cdb5526529aa8b0b  package.json
+            2b511ff559db77bf85febad7a7536423bda594cd26d6ce52e37d4ad7c4c6c2a7  package-lock.json
           SUMS
           else
             node ../baseline/scripts/check-dependencies.mjs
