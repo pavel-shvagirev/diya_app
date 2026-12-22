@@ -15,10 +15,18 @@ npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests
 npm run e2e          # the real app against an in-memory Disk (needs a display)
 ```
 
-CI retries fetch errors with a fresh cache after 20 and 40 seconds. If npm cannot find a
-signing key, CI allows one key refresh within the same three attempts. Only a successful
-signature check allows the build to proceed.
+If a fetch fails or npm cannot find a signing key, CI repeats the full check with a fresh
+cache after 20 and 40 seconds. The build stops if the third attempt fails.
+On retries, `scripts/attestations/` supplies the original public npm responses for three
+exact versions. The source is `https://registry.npmjs.org/-/npm/v1/attestations/<name>@<version>`.
+Check the pinned SHA-256 before caching. npm still verifies the signatures and attestations.
+Never reuse these files for other versions. Remove obsolete files and pins together.
 Invalid or missing required signatures stop the build without a retry.
+
+CI runs `node scripts/audit-signatures.mjs` with the pinned npm version. It checks SLSA
+provenance for the package names in `scripts/provenance.json`, including upgrades. Review
+exceptions per version. A missing statement or unreadable cache blocks the build.
+Run `node scripts/build-inputs.mjs` before rebuilding SQLite to check its native files.
 
 Stop if `npm audit signatures` fails. Registry signatures and available provenance attestations
 help verify package origin, not whether the code is safe.
@@ -34,6 +42,11 @@ After installation run `node --test scripts/tar-compat.test.mjs`. When updating 
 or @electron/rebuild, review the tar and node-gyp overrides and test packaging on every platform.
 
 CI uses Node.js 22.24.0 and npm 10.9.9.
+
+Before opening a PR, run `node scripts/check-repository.mjs` from the repository root.
+It checks paths, document pairs, changelog versions and the release verification example.
+The whitespace check compares against HEAD by default. Pass the full base commit SHA to
+check the entire branch. Use `git diff --check` locally for whitespace details.
 
 Run `node --test scripts/electron-inputs.test.mjs` after installation. On Electron upgrades,
 compare each archive SHA-256 from the release with `electron/checksums.json` before updating

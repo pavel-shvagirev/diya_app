@@ -112,7 +112,7 @@
       "assets/tray-icon@2x.png",
       "package.json",
       "!**/*.map",
-      "!node_modules/better-sqlite3/{deps,src}/**",
+      "!node_modules/better-sqlite3/{build,deps,src}/**",
       "!node_modules/**/{test,tests,docs,*.md}"
     ],
     "asar": true,
@@ -209,7 +209,8 @@
     "re2js": "^2.8.7",
     "katex": "^0.18.2",
     "app-builder-lib@26.18.0": {
-      "tar": "8.1.9"
+      "tar": "8.1.9",
+      "plist": "5.2.2"
     },
     "@electron/rebuild@4.2.1": {
       "node-gyp": "13.2.0"

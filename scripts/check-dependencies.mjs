@@ -20,13 +20,13 @@ export function check(manifest, lock) {
   const scripts = Object.entries(manifest.scripts).filter(([name]) => lifecycle.test(name));
   deepStrictEqual(scripts, [['prepare', 'husky']], 'Review install scripts');
   ok(manifest.private === true, 'Do not publish this app to npm');
-  // Remove the overrides when builder supports tar 8 and rebuild supports node-gyp 13.
+  // Remove the overrides when builder supports tar 8, plist 5 and rebuild supports node-gyp 13.
   deepStrictEqual(
     manifest.overrides,
     {
       re2js: '^2.8.7',
       katex: '^0.18.2',
-      'app-builder-lib@26.18.0': { tar: '8.1.9' },
+      'app-builder-lib@26.18.0': { tar: '8.1.9', plist: '5.2.2' },
       '@electron/rebuild@4.2.1': { 'node-gyp': '13.2.0' },
     },
     'Review overrides'

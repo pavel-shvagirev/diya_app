@@ -1,7 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { verify } from './audit-signatures.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  checkProvenance,
+  verify,
+  verifyBundle,
+  seedAttestations,
+  npmModule,
+} from './audit-signatures.mjs';
+
+test('require provenance after upgrades, including scoped packages and nested copies', async () => {
+  const packages = { 'node_modules/a/node_modules/@scope/tool': { version: '2.0.0' } };
+  const policy = { required: ['@scope/tool'], exceptions: ['@scope/tool@1.0.0'] };
+  const url = 'https://registry.npmjs.org/-/npm/v1/attestations/@scope%2ftool@2.0.0';
+  const log = `npm http fetch GET 200 ${url} 20ms (cache miss)`;
+  const read = async key => key === url;
+  await checkProvenance(packages, policy, log, read);
+  await assert.rejects(checkProvenance(packages, policy, '', read), /provenance/);
+  await assert.rejects(
+    checkProvenance(packages, policy, log, async () => false),
+    /provenance/
+  );
+  await checkProvenance({ 'node_modules/@scope/tool': { version: '1.0.0' } }, policy, '', read);
+});
 
 const success = { status: 0, stdout: JSON.stringify({ invalid: [], missing: [] }) };
 const fetchError = { status: 1, stdout: JSON.stringify({ error: { code: 'FETCH_ERROR' } }) };
@@ -24,6 +49,25 @@ const missingKey = {
   }),
 };
 
+test('a fresh retry cache serves all pinned responses offline, never another version', async t => {
+  const cache = mkdtempSync(join(tmpdir(), 'diya-attest-'));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  await seedAttestations(cache);
+  const fetch = npmModule('make-fetch-happen');
+  const get = id =>
+    fetch(`https://registry.npmjs.org/-/npm/v1/attestations/${id}`, {
+      cachePath: join(cache, '_cacache'),
+      cache: 'only-if-cached',
+    });
+  for (const id of ['pkijs@3.4.3', 'semver@5.7.3', 'electron-publish@26.18.0']) {
+    const response = await get(id);
+    verifyBundle(id, await response.buffer());
+  }
+  await assert.rejects(get('pkijs@3.4.4'), { code: 'ENOTCACHED' });
+  assert.throws(() => verifyBundle('pkijs@3.4.3', Buffer.from('OK')), /digest/);
+  assert.throws(() => verifyBundle('unknown@1.0.0', Buffer.from('OK')), /digest/);
+});
+
 test('a missing key requires a new successful verification', async () => {
   const attempts = [];
   await verify(
@@ -36,16 +80,41 @@ test('a missing key requires a new successful verification', async () => {
   assert.deepEqual(attempts, [0, 1]);
 });
 
-test('only refresh missing keys once and identify the affected package', async () => {
+test('two missing key responses still allow a final full audit', async () => {
+  const responses = [missingKey, missingKey, success];
+  const delays = [];
+  await verify(
+    () => responses.shift(),
+    ms => delays.push(ms)
+  );
+  assert.deepEqual(delays, [20000, 40000]);
+  assert.equal(responses.length, 0);
+});
+
+test('persistent missing keys block the build and identify the affected package', async () => {
   const delays = [];
   await assert.rejects(
     verify(
       () => missingKey,
       ms => delays.push(ms)
     ),
-    /EMISSINGSIGNATUREKEY.*example@1.2.3/
+    /EMISSINGSIGNATUREKEY \(example@1\.2\.3\) \[attestation\]/
   );
-  assert.deepEqual(delays, [20000]);
+  assert.deepEqual(delays, [20000, 40000]);
+});
+
+test('identify a registry key lookup without exposing npm response data', async () => {
+  const error = {
+    code: 'EMISSINGSIGNATUREKEY',
+    summary: 'example@1.2.3 has a registry signature with keyid: fixture',
+  };
+  await assert.rejects(
+    verify(
+      () => ({ status: 1, stdout: JSON.stringify({ error }) }),
+      () => {}
+    ),
+    { message: 'npm audit signatures failed: EMISSINGSIGNATUREKEY (example@1.2.3) [registry]' }
+  );
 });
 
 test('a persistent registry error blocks the build', async () => {
@@ -60,10 +129,35 @@ test('a persistent registry error blocks the build', async () => {
   assert.deepEqual(delays, [20000, 40000]);
 });
 
+test('report only package IDs and verification categories and never retry invalid results', async () => {
+  const invalid = [
+    {
+      name: '@scope/tool',
+      version: '1.2.3',
+      code: 'EATTESTATIONVERIFY',
+      predicateType: 'https://slsa.dev/provenance/v1',
+      message: 'private details',
+    },
+    { name: 'other', version: '2.0.0', code: 'EINTEGRITYSIGNATURE', signature: 'private' },
+    { name: 'bad\n::error::', version: '1.0.0', code: 'private' },
+  ];
+  const missing = [{ name: 'absent', version: '3.0.0', resolved: 'private' }];
+  await assert.rejects(
+    verify(() => ({ status: 1, stdout: JSON.stringify({ invalid, missing }) }), assert.fail),
+    {
+      message:
+        'npm audit signatures failed: 3 invalid, 1 missing; ' +
+        '@scope/tool@1.2.3 EATTESTATIONVERIFY (SLSA); other@2.0.0 EINTEGRITYSIGNATURE; ' +
+        'unknown invalid; absent@3.0.0 missing',
+    }
+  );
+});
+
 test('never retry or accept invalid, missing, malformed or failed verification', async () => {
   for (const result of [
     { status: 1, stdout: JSON.stringify({ error: { code: 'EINTEGRITYSIGNATURE' } }) },
     { status: 1, stdout: JSON.stringify({ error: { code: 'EATTESTATIONVERIFY' } }) },
+    { status: 1, stdout: JSON.stringify({ error: { code: 'EEXPIREDSIGNATUREKEY' } }) },
     { status: 1, stdout: JSON.stringify({ invalid: [{}], missing: [] }) },
     { status: 0, stdout: JSON.stringify({ invalid: [], missing: [{}] }) },
     { status: 0, stdout: 'OK' },
