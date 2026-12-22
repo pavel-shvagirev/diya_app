@@ -129,6 +129,30 @@ test('a persistent registry error blocks the build', async () => {
   assert.deepEqual(delays, [20000, 40000]);
 });
 
+test('report only package IDs and verification categories and never retry invalid results', async () => {
+  const invalid = [
+    {
+      name: '@scope/tool',
+      version: '1.2.3',
+      code: 'EATTESTATIONVERIFY',
+      predicateType: 'https://slsa.dev/provenance/v1',
+      message: 'private details',
+    },
+    { name: 'other', version: '2.0.0', code: 'EINTEGRITYSIGNATURE', signature: 'private' },
+    { name: 'bad\n::error::', version: '1.0.0', code: 'private' },
+  ];
+  const missing = [{ name: 'absent', version: '3.0.0', resolved: 'private' }];
+  await assert.rejects(
+    verify(() => ({ status: 1, stdout: JSON.stringify({ invalid, missing }) }), assert.fail),
+    {
+      message:
+        'npm audit signatures failed: 3 invalid, 1 missing; ' +
+        '@scope/tool@1.2.3 EATTESTATIONVERIFY (SLSA); other@2.0.0 EINTEGRITYSIGNATURE; ' +
+        'unknown invalid; absent@3.0.0 missing',
+    }
+  );
+});
+
 test('never retry or accept invalid, missing, malformed or failed verification', async () => {
   for (const result of [
     { status: 1, stdout: JSON.stringify({ error: { code: 'EINTEGRITYSIGNATURE' } }) },

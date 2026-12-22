@@ -145,6 +145,21 @@ function keySource(summary) {
   return '';
 }
 
+// npm's raw report also contains registry URLs, signatures and untrusted messages.
+function finding(entry, fallback) {
+  const candidate = `${entry?.name}@${entry?.version}`;
+  const id = packageId(candidate) === candidate ? candidate : 'unknown';
+  if (entry?.code === 'EINTEGRITYSIGNATURE') return `${id} EINTEGRITYSIGNATURE`;
+  if (entry?.code !== 'EATTESTATIONVERIFY') return `${id} ${fallback}`;
+  const predicate = entry.predicateType;
+  let kind = 'other';
+  if (predicate === 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1')
+    kind = 'publish';
+  if (['https://slsa.dev/provenance/v1', 'https://slsa.dev/provenance/v0.2'].includes(predicate))
+    kind = 'SLSA';
+  return `${id} EATTESTATIONVERIFY (${kind})`;
+}
+
 export async function verify(run = audit, wait = sleep) {
   for (let attempt = 0; ; attempt++) {
     const { status, stdout, error } = await run(attempt);
@@ -153,9 +168,12 @@ export async function verify(run = audit, wait = sleep) {
     const { invalid, missing } = report;
     if (Array.isArray(invalid) && Array.isArray(missing)) {
       if (status === 0 && !report.error && !invalid.length && !missing.length) return;
-      throw new Error(
-        `npm audit signatures failed: ${invalid.length} invalid, ${missing.length} missing`
-      );
+      const details = [
+        `npm audit signatures failed: ${invalid.length} invalid, ${missing.length} missing`,
+        ...invalid.map(entry => finding(entry, 'invalid')),
+        ...missing.map(entry => finding(entry, 'missing')),
+      ];
+      throw new Error(details.join('; '));
     }
     const code = report.error?.code;
     const summary = report.error?.summary;
