@@ -72,6 +72,30 @@ test('CodeQL init and analyze use one pinned revision and update together', () =
   assert.match(updates, /patterns: *\n +- ['"]github\/codeql-action\*['"]/);
 });
 
+test('only the reviewed optional TypeScript peer may use an alias', () => {
+  const path = 'node_modules/@typescript-eslint/typescript-estree';
+  const peer = '@typescript/native';
+  const range = lock.packages[path].peerDependencies[peer];
+  assert.ok(range.startsWith('npm:typescript@'));
+  check(manifest, lock);
+  for (const change of [
+    p => (p.peerDependenciesMeta[peer].optional = false),
+    p => (p.peerDependencies[peer] = 'npm:typescript@*'),
+    p => (p.dependencies[peer] = range),
+    p => (p.integrity = 'sha512-' + 'A'.repeat(86) + '=='),
+    (_, packages) =>
+      (packages[`node_modules/${peer}`] = {
+        version: '1.0.0',
+        resolved: 'https://registry.npmjs.org/@typescript/native/-/native-1.0.0.tgz',
+        integrity: 'sha512-' + 'A'.repeat(86) + '==',
+      }),
+  ]) {
+    const next = structuredClone(lock);
+    change(next.packages[path], next.packages);
+    assert.throws(() => check(manifest, next));
+  }
+});
+
 test('all packaging tools use the reviewed plist release', () => {
   const entries = Object.entries(lock.packages).filter(([path]) => path.endsWith('/plist'));
   assert.deepEqual(
@@ -90,6 +114,13 @@ for (const [label, change] of Object.entries({
   'publishable project': m => delete m.private,
   'manifest drift': m => delete m.dependencies.undici,
   'override change': m => (m.overrides.extra = '1.0.0'),
+  'stale nested minimatch': (_, p, l) => {
+    l.packages['node_modules/app-builder-lib/node_modules/minimatch'] = {
+      version: '10.2.6',
+      resolved: 'https://registry.npmjs.org/minimatch/-/minimatch-10.2.6.tgz',
+      integrity: p.integrity,
+    };
+  },
   'root lifecycle hook': m => (m.scripts.postinstall = 'unexpected'),
   'alternate registry': (_, p) => (p.resolved = 'https://example.invalid/pkg.tgz'),
   'weak integrity': (_, p) => (p.integrity = 'sha1-invalid'),

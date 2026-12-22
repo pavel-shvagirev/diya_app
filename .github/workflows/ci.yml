@@ -56,13 +56,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          # One-time transition: the base policy predates the reviewed plist override.
-          if [[ $BASE == 16dbc6ba1226687ab86602715061fc3e47ec7d9c ]]; then
+          # One-time transition for the reviewed minimatch overrides and optional peer metadata.
+          if [[ $BASE == 2edca36dad351e75f8ca27c081dec6bbcfd52265 ]]; then
             test ! -e npm-shrinkwrap.json && test ! -e .npmrc || exit 1
             test ! -L package.json && test ! -L package-lock.json || exit 1
             shasum -a 256 -c - <<'SUMS'
-            905306972d5ce3469a0f237df317ce166bbaa1e23d6156bbdb67f5725dea4140  package.json
-            662b54c97eac366df0a1af692f30b834656d34172b0f650246387cc154edabd6  package-lock.json
+            8887c0f9101e5a25996a35ebd78b7eb9beb633907678005ba35ccef0b89ff0aa  package.json
+            e7609066aa8c391c09532f04ecbe33c98812fb65ab72c771f44bbcd87fe91eb0  package-lock.json
           SUMS
           else
             node ../baseline/scripts/check-dependencies.mjs
@@ -111,6 +111,7 @@ jobs:
       - run: node scripts/audit-signatures.mjs
       - run: node scripts/build-inputs.mjs
       - run: node --test scripts/tar-compat.test.mjs
+      - run: node --test scripts/minimatch-compat.test.mjs
       - run: node --test scripts/electron-inputs.test.mjs
       - run: node --test scripts/notices.test.mjs
       - run: node --test scripts/audit-signatures.test.mjs

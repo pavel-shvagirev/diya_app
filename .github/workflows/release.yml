@@ -100,6 +100,7 @@ jobs:
       - run: node scripts/audit-signatures.mjs
       - run: node scripts/build-inputs.mjs
       - run: node --test scripts/tar-compat.test.mjs
+      - run: node --test scripts/minimatch-compat.test.mjs
       - run: node --test scripts/electron-inputs.test.mjs
       - run: npm run build
       # The architecture comes from the matrix: each one is built on a runner of its own kind,

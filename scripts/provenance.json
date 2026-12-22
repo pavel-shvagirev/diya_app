@@ -32,6 +32,7 @@
     "@eslint-community/eslint-utils",
     "@eslint-community/regexpp",
     "@eslint/eslintrc",
+    "@isaacs/nonrecursive-glob-match",
     "@noble/hashes",
     "@oxc-project/types",
     "@peculiar/asn1-schema",
@@ -70,6 +71,7 @@
     "ast-v8-to-istanbul",
     "baseline-browser-mapping",
     "better-sqlite3",
+    "brace-expansion",
     "browserslist",
     "builder-util",
     "builder-util-runtime",
@@ -98,6 +100,7 @@
     "lint-staged",
     "magic-string",
     "magicast",
+    "minimatch",
     "nanoid",
     "napi-windows-process-start-time",
     "node-abi",
@@ -135,8 +138,12 @@
   ],
   "exceptions": [
     "@electron/get@3.1.0",
+    "brace-expansion@1.1.21",
+    "brace-expansion@2.1.7",
     "emoji-regex@8.0.0",
     "entities@7.0.1",
+    "minimatch@3.1.5",
+    "minimatch@5.1.9",
     "undici-types@6.21.0",
     "which@2.0.2"
   ]

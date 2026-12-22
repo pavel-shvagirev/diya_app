@@ -38,8 +38,10 @@ This does not isolate code executed later by builds and tests.
 PRs also run checks from the base branch. Review new install script approvals separately.
 Pin direct dependencies exactly. CI and release builds block high and critical findings across
 all dependencies. Before installation run `node --test scripts/check-dependencies.test.mjs`.
-After installation run `node --test scripts/tar-compat.test.mjs`. When updating app-builder-lib
-or @electron/rebuild, review the tar and node-gyp overrides and test packaging on every platform.
+After installation run `node --test scripts/tar-compat.test.mjs scripts/minimatch-compat.test.mjs`.
+Review tar, plist, node-gyp and minimatch overrides when changing packaging tools. Run `npm ls --all`
+to detect stale nested versions and test packaging on every platform. The TypeScript parser declares
+an optional `@typescript/native` peer alias. Only the reviewed metadata is allowed, not installation.
 
 CI uses Node.js 22.24.0 and npm 10.9.9.
 

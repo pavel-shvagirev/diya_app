@@ -40,8 +40,11 @@ CI запускает `node scripts/audit-signatures.mjs` с закреплён�
 согласуйте отдельным изменением. Прямые зависимости фиксируются точно. CI и сборка релизов
 блокируют High и Critical во всём дереве.
 До установки: `node --test scripts/check-dependencies.test.mjs`.
-После установки: `node --test scripts/tar-compat.test.mjs`. При обновлении app-builder-lib и
-@electron/rebuild пересмотрите ограничения tar и node-gyp и проверьте сборки всех платформ.
+После установки: `node --test scripts/tar-compat.test.mjs scripts/minimatch-compat.test.mjs`.
+При обновлении сборщика пересмотрите ограничения tar, plist, node-gyp и minimatch. Проверьте
+вложенные версии через `npm ls --all` и сборки всех платформ. Парсер TypeScript объявляет
+необязательный псевдоним `@typescript/native` в peerDependencies. Разрешена только проверенная
+запись в метаданных, но не установка пакета.
 
 В CI используются Node.js 22.24.0 и npm 10.9.9.
 

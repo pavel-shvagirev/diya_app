@@ -26,6 +26,8 @@ export function check(manifest, lock) {
     {
       re2js: '^2.8.7',
       katex: '^0.18.2',
+      'minimatch@^9.0.3': '11.0.19',
+      'minimatch@^10.2.5': '11.0.19',
       'app-builder-lib@26.18.0': { tar: '8.1.9', plist: '5.2.2' },
       '@electron/rebuild@4.2.1': { 'node-gyp': '13.2.0' },
     },
@@ -42,8 +44,24 @@ export function check(manifest, lock) {
     ok(lock.packages[`node_modules/${name}`]?.version === version, 'Pin direct dependencies');
   }
   for (const [path, pkg] of Object.entries(lock.packages)) {
+    ok(!path.endsWith('node_modules/@typescript/native'), 'Unexpected native TypeScript package');
+    if (path.endsWith('/minimatch')) {
+      ok(['3.1.5', '5.1.9', '11.0.19'].includes(pkg.version), 'Review minimatch version');
+    }
     for (const group of groups) {
-      for (const range of Object.values(pkg[group] ?? {})) {
+      for (const [name, range] of Object.entries(pkg[group] ?? {})) {
+        // This peer is metadata only. Never install an alias or allow it on another package.
+        if (
+          path === 'node_modules/@typescript-eslint/typescript-estree' &&
+          pkg.version === '8.76.0' &&
+          group === 'peerDependencies' &&
+          name === '@typescript/native' &&
+          pkg.peerDependenciesMeta?.[name]?.optional === true &&
+          range === 'npm:typescript@>=7.1.0-dev.20261009.1 || >=7.1.0-beta <7.1.0-dev' &&
+          pkg.integrity ===
+            'sha512-EMNEt7arO9LBf2STCerEOuEmw8MPdIt3LDBAbvPM3w4vSrJomCto6p2kZ4QGUvPH8dEV86FyHLeZ5hEJ3Yoj7g=='
+        )
+          continue;
         ok(typeof range === 'string' && /^[\w ~^<>=*|.+-]+$/.test(range), 'Non-registry spec');
       }
     }
