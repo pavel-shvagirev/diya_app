@@ -41,7 +41,7 @@ CI запускает `node scripts/audit-signatures.mjs` с закреплён�
 блокируют High и Critical во всём дереве.
 До установки: `node --test scripts/check-dependencies.test.mjs`.
 После установки: `node --test scripts/tar-compat.test.mjs scripts/minimatch-compat.test.mjs`.
-При обновлении сборщика пересмотрите ограничения tar, plist, node-gyp и minimatch. Проверьте
+При обновлении сборщика пересмотрите ограничения tar, plist, semver, node-gyp и minimatch. Проверьте
 вложенные версии через `npm ls --all` и сборки всех платформ. Парсер TypeScript объявляет
 необязательный псевдоним `@typescript/native` в peerDependencies. Разрешена только проверенная
 запись в метаданных, но не установка пакета.

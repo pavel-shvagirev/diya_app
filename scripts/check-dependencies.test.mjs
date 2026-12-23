@@ -96,6 +96,13 @@ test('only the reviewed optional TypeScript peer may use an alias', () => {
   }
 });
 
+test('all semver 7 copies use the reviewed fix for GHSA-rfgr-cjwv-66j6', () => {
+  for (const [path, pkg] of Object.entries(lock.packages)) {
+    if (!path.endsWith('/semver') || !pkg.version.startsWith('7.')) continue;
+    assert.equal(pkg.version, '7.8.6', path);
+  }
+});
+
 test('all packaging tools use the reviewed plist release', () => {
   const entries = Object.entries(lock.packages).filter(([path]) => path.endsWith('/plist'));
   assert.deepEqual(
