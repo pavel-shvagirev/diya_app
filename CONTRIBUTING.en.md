@@ -58,6 +58,14 @@ compare each archive SHA-256 from the release with `electron/checksums.json` bef
 if a native-module error appears after switching, run `npm run native:rebuild:node` or
 `npm run native:rebuild:electron`.
 
+## Dependency changes
+
+Dependabot waits seven days for routine npm and Actions updates, 14 for npm majors. Review major
+Actions changes manually after 14 days. Urgent security fixes need review, not a waiting period.
+Do not auto-merge. CI checks the GitHub dependency diff against the base policy. New high or
+critical findings and unreviewed npm licenses block the PR. Review a new license separately before
+changing the allowlist. Archive the explanation in the PR, not in an exception to CI.
+
 ## Rules
 
 - Credit `Diya contributors` in packages. Use Issues for support and [SECURITY.en.md](SECURITY.en.md)

@@ -5,6 +5,9 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     ignore:
       # Majors of the test and lint toolchains arrive in their groups below (their peer ranges
       # move together; a blanket ban left a half-updated, uninstallable set). Majors of what
@@ -61,6 +64,8 @@ updates:
           - '@types/react-dom'
           - '@testing-library/*'
   - package-ecosystem: github-actions
+    cooldown:
+      default-days: 7
     directory: /
     schedule:
       interval: weekly

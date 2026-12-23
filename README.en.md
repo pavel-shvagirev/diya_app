@@ -2,12 +2,13 @@
 
 [English](README.en.md) · [Русский](README.md)
 
-[![CI](https://github.com/pavel-shvagirev/diya_app/actions/workflows/ci.yml/badge.svg)](https://github.com/pavel-shvagirev/diya_app/actions/workflows/ci.yml)
+[![CI](https://github.com/pavel-shvagirev/diya_app/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pavel-shvagirev/diya_app/actions/workflows/ci.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/pavel-shvagirev/diya_app/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/pavel-shvagirev/diya_app/actions/workflows/codeql.yml?query=branch%3Amain)
+[![Packaging](https://github.com/pavel-shvagirev/diya_app/actions/workflows/release.yml/badge.svg?branch=main&event=workflow_dispatch)](https://github.com/pavel-shvagirev/diya_app/actions/workflows/release.yml?query=branch%3Amain)
 [![Release](https://img.shields.io/github/v/release/pavel-shvagirev/diya_app?include_prereleases)](https://github.com/pavel-shvagirev/diya_app/releases)
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)
-![Electron](https://img.shields.io/badge/Electron-45-47848F?logo=electron&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+[![Supply chain](https://img.shields.io/badge/SBOM-CycloneDX_1.6-blue)](docs/RELEASING.en.md#sbom)
 ![Yandex Disk](https://img.shields.io/badge/Yandex%20Disk-unofficial%20client-FC3F1D)
 
 Unofficial desktop client for [Yandex Disk](https://disk.yandex.com/): a compact file manager

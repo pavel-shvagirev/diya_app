@@ -19,7 +19,7 @@ const required = {
     'Check (windows-latest)',
     'Check (macos-latest)',
   ],
-  codeql: ['analyze'],
+  codeql: ['CodeQL (javascript-typescript)', 'CodeQL (actions)'],
   release: ['Check release inputs', ...targets.map(t => `Build (${t.os}, ${t.arch})`)],
 };
 
@@ -51,6 +51,7 @@ export function review(id, sha, archives, time) {
   ok(Number.isSafeInteger(id) && id > 0 && /^[a-f0-9]{40}$/.test(sha), 'Invalid release candidate');
   const expected = targets.map(t => `installers-${t.os}-${t.arch}`);
   deepStrictEqual(archives.map(a => a.name).sort(), expected.sort(), 'Expected all five archives');
+  ok(new Set(archives.map(a => a.id)).size === targets.length, 'Duplicate artifact ID');
   const inputs = archives.map(a => {
     ok(
       a.workflow_run.id === id && a.workflow_run.head_sha === sha && a.expired === false,
@@ -122,9 +123,28 @@ const exec = (command, ...args) =>
 const api = (path, ...args) =>
   JSON.parse(exec('gh', 'api', `repos/{owner}/{repo}/${path}`, ...args));
 
+export function checkTag(tag, name, version, sha) {
+  ok(
+    /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(name) && name === `v${version}`,
+    'Expected a stable version tag'
+  );
+  ok(
+    tag.tag === name && tag.object.type === 'commit' && tag.object.sha === sha,
+    'Wrong tag target'
+  );
+  ok(
+    tag.verification?.verified === true && tag.verification.reason === 'valid',
+    'GitHub did not verify the tag signature'
+  );
+}
+
 function checkCandidate(sha, id) {
   ok(Number.isSafeInteger(id) && id > 0, 'Expected a full Release run ID');
-  ok(api('commits/main').sha === sha, 'Use the current main commit');
+  const main = api('commits/main');
+  ok(
+    main.sha === sha && main.commit.verification.verified === true,
+    'Use the verified main commit'
+  );
   for (const workflow of ['ci', 'codeql', 'release']) {
     const query = `actions/workflows/${workflow}.yml/runs?branch=main&event=push&head_sha=${sha}&per_page=1`;
     const run = workflow === 'release' ? api(`actions/runs/${id}`) : api(query).workflow_runs[0];
@@ -143,8 +163,18 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const verify = process.argv[2] === '--verify';
   const sha = exec('git', 'rev-parse', 'HEAD');
   const id = Number(verify ? RELEASE_REVIEW.split(':')[0] : process.argv[2]);
-  if (verify) ok(sha === GITHUB_SHA, 'Unexpected checkout');
-  else {
+  if (verify) {
+    ok(sha === GITHUB_SHA, 'Unexpected checkout');
+    const name = process.env.GITHUB_REF_NAME;
+    const { object } = api(`git/ref/tags/${encodeURIComponent(name)}`);
+    ok(object.type === 'tag', 'Use a signed annotated tag');
+    checkTag(
+      api(`git/tags/${object.sha}`),
+      name,
+      JSON.parse(readFileSync('package.json', 'utf8')).version,
+      sha
+    );
+  } else {
     ok(!exec('git', 'status', '--porcelain'), 'Review a clean checkout');
     // These endpoints require maintainer access. Never put a personal token in Actions.
     for (const service of ['dependabot', 'code-scanning', 'secret-scanning']) {
