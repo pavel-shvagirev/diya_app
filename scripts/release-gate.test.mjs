@@ -25,6 +25,7 @@ test('review binds the five immutable archives, run, commit and deadline', () =>
     a => a.push(a[0]),
     a => (a[0].expired = true),
     a => (a[0].name = a[1].name),
+    a => (a[0].id = a[1].id),
     a => (a[0].id = 77),
     a => (a[0].workflow_run.id = 42),
     a => (a[0].digest = `sha256:${'c'.repeat(64)}`),
@@ -49,7 +50,10 @@ test('a successful workflow cannot substitute a PR, a fork or a skipped job', ()
     event: 'push',
     conclusion: 'success',
   };
-  const jobs = [{ name: 'analyze', conclusion: 'success' }];
+  const jobs = ['CodeQL (javascript-typescript)', 'CodeQL (actions)'].map(name => ({
+    name,
+    conclusion: 'success',
+  }));
   const check = (delta, list = jobs) => checkRun({ ...run, ...delta }, list, 'codeql', sha);
   check({});
   for (const delta of [
@@ -61,7 +65,8 @@ test('a successful workflow cannot substitute a PR, a fork or a skipped job', ()
     { path: '.github/workflows/ci.yml' },
   ])
     assert.throws(() => check(delta));
-  assert.throws(() => check({}, [{ name: 'analyze', conclusion: 'skipped' }]));
+  assert.throws(() => check({}, jobs.slice(0, 1)));
+  assert.throws(() => check({}, [jobs[0], { ...jobs[1], conclusion: 'skipped' }]));
   assert.throws(() => check({}, []));
   assert.throws(() => checkRun({ ...run, path: '.github/workflows/ci.yml' }, jobs, 'ci', sha));
 });
@@ -122,5 +127,6 @@ test('only a reviewed tag can promote artifacts, never a partial dry run', () =>
   assert.match(publish, /artifact-ids: \$\{\{ needs.preflight.outputs.ids \}\}/);
   assert.match(publish, /digest-mismatch: error/);
   assert.match(publish, /draft: true/);
+  assert.match(publish, /Reject an existing release[\s\S]*overwrite_files: false/);
   assert.doesNotMatch(publish, /actions\/checkout|npm |merge-multiple: true/);
 });

@@ -20,11 +20,14 @@ registers their own application, see [SIGN_IN.en.md](SIGN_IN.en.md).
    alert feeds. Only after review, set the Actions repository variable
    `DIYA_RELEASE_REVIEW` to the printed value after `=`. This is a maintainer approval, not a secret.
    The script only reads GitHub. Do not put a personal token in Actions.
-5. Within 24 hours, tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag must match
+5. Within 24 hours sign the checked commit's tag: `git tag -s vX.Y.Z -m vX.Y.Z`, then
+   `git push origin vX.Y.Z`. GitHub must verify both the tag and commit signatures.
+   Use a signing key registered on GitHub. The tag must match
    `package.json`. The workflow rechecks the head of `main`, CI, CodeQL, npm audit and the approved
    run, archive IDs and digests. It uses those exact archives, **without rebuilding**. Missing,
    expired or changed inputs block the draft. A new review is required after a change.
-6. Check the **draft** contains only the 12 installers and `SHA256SUMS.txt`. Verify the attestation
+6. Require a successful draft ID and digest check on GitHub. The new draft must contain only
+   12 installers, five SBOMs and `SHA256SUMS.txt`. Verify the attestation
    and source commit, replace generated notes with the changelog section, install a package and
    check sign-in, browsing and sync. Publish manually. A manual workflow run never publishes.
 
@@ -56,3 +59,13 @@ Local build for your OS: `npm run dist` (files appear in `release/`). The rpm ta
 Releases do not use publisher certificates. Before publishing, verify every file as described
 [in the README](../README.en.md#verify-the-download). Also check the source commit SHA with
 `--source-digest` in `gh attestation verify`. On failure, leave the release in draft.
+
+## SBOM
+
+Compare each `*.cdx.json` (CycloneDX 1.6) with extracted installers for that target. On the target
+OS, run `node scripts/sbom.mjs RESOURCES OUTPUT` on the directory containing `app.asar` and compare
+the new file with the attached one. Run `gh attestation verify` on each SBOM as for an installer.
+The inventory covers ASAR modules and hashes of JavaScript, SQLite and fonts. Electron and frontend
+libraries are listed as build inputs, not an exhaustive inventory of Chromium components.
+Do not publish on mismatch. To recover from a blocked merge, the owner compares saved branch and
+tag rules, repairs only the failing check and reruns it without bypassing protection.

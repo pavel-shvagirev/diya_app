@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -24,6 +24,26 @@ test('exclude private paths even if ignore rules change', () => {
     'db.sqlite-wal',
   ]) {
     assert.throws(() => checkPaths([file]), /private/);
+  }
+});
+
+test('workflow badges track main and link to real workflows in both languages', () => {
+  const read = path =>
+    execFileSync('git', ['ls-files', '--error-unmatch', path], { encoding: 'utf8' }).trim();
+  for (const name of ['ci', 'codeql', 'release']) {
+    const path = `.github/workflows/${name}.yml`;
+    assert.equal(read(path), path);
+    for (const lang of ['', '.en']) {
+      const badges = readFileSync(`README${lang}.md`, 'utf8').split('\n');
+      assert.ok(
+        badges.some(
+          l =>
+            l.includes(`/${name}.yml/badge.svg?branch=main`) &&
+            l.includes(`/${name}.yml?query=branch%3Amain`)
+        )
+      );
+      assert.ok(badges.some(l => l.endsWith('](LICENSE)')));
+    }
   }
 });
 

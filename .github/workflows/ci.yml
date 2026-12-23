@@ -67,6 +67,35 @@ jobs:
           else
             node ../baseline/scripts/check-dependencies.mjs
           fi
+      - name: Read the dependency diff without running PR code
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/dependency-graph/compare"
+          gh api --paginate --slurp "$api/$BASE...$HEAD_SHA" > "$RUNNER_TEMP/changes.json"
+      - name: Review new dependencies
+        if: github.event_name == 'pull_request'
+        run: |
+          policy=baseline/scripts/dependency-review.mjs
+          if [[ ! -f $policy ]]; then
+            test "${{ github.event.pull_request.base.sha }}" = \
+              096fe2e97ef5753fbecf6967184bbd856d176f6b
+            policy=candidate/scripts/dependency-review.mjs
+          fi
+          node "$policy" "$RUNNER_TEMP/changes.json"
+      - name: Lint workflows with verified actionlint
+        working-directory: ${{ runner.temp }}
+        run: |
+          url=https://github.com/rhysd/actionlint/releases/download/v1.7.12
+          curl -fsSL --retry 3 --proto '=https' \
+            "$url/actionlint_1.7.12_linux_amd64.tar.gz" -o lint.gz
+          digest=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          echo "$digest  lint.gz" | sha256sum -c -
+          tar -xzf lint.gz actionlint
+          ./actionlint "$GITHUB_WORKSPACE"/candidate/.github/workflows/*.yml
       - name: Check repository policy
         working-directory: candidate
         env:
@@ -74,7 +103,8 @@ jobs:
         run: |
           node scripts/check-repository.mjs "$BASE"
           node --test scripts/check-repository.test.mjs
-          node --test scripts/release-gate.test.mjs
+          node --test scripts/release-gate.test.mjs scripts/dependency-review.test.mjs
+          node --test scripts/promotion.test.mjs scripts/sbom.test.mjs
       - run: node scripts/check-dependencies.mjs && node --test scripts/check-dependencies.test.mjs
         working-directory: candidate
       - run: npm audit --include=dev --audit-level=high

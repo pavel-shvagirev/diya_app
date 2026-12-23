@@ -33,3 +33,16 @@ is promised.
 - Creating public links is currently disabled (`FEATURES.publicLinks`) and refused in the main
   process.
 - "Show in folder" opens only paths inside the sync folder or the app data folder.
+
+## Compromised dependency or build
+
+1. Stop releases and clear `DIYA_RELEASE_REVIEW`. Do not run suspect packages. Use the private
+   reporting channel above, not a public issue.
+2. Preserve commit IDs, run and artifact IDs, digests, logs and SBOMs privately. Never post paths,
+   tokens or personal data. Identify affected versions, platforms and access.
+3. Restrict access, revoke affected credentials and review permission, tag and Actions changes.
+   If OAuth access is at risk, advise users to revoke access through Yandex ID.
+4. Restore reviewed inputs through a PR. On a clean runner without old caches, repeat checks,
+   packaging, inventory comparisons and provenance verification.
+5. Never replace published files. Identify unsafe versions and a safe replacement in a GitHub
+   advisory and new release notes. Notify users, explain recovery steps and document the cause.
