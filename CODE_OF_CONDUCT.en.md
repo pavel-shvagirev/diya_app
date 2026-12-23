@@ -10,6 +10,5 @@ and discussions:
 - give and take remarks calmly: the project has one or two maintainers and limited time.
 
 Maintainers may remove a comment, close a thread or block a participant who breaks these rules.
-Report a violation to the maintainers through a
-[private advisory](https://github.com/pavel-shvagirev/diya_app/security/advisories/new)
-or any contact given in the owner's profile.
+To report abuse, open the message menu on GitHub and select **Report content**.
+Do not post personal data in a reply.

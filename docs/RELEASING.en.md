@@ -8,25 +8,31 @@ registers their own application, see [SIGN_IN.en.md](SIGN_IN.en.md).
 1. Update `version` in `package.json` (and `package-lock.json`:
    `npm version X.Y.Z --no-git-tag-version`), and in `CHANGELOG.en.md` / `CHANGELOG.md` rename
    `[Unreleased]` to `[X.Y.Z] - date` and leave an empty `[Unreleased]` above it.
-2. `npm run check` must pass, and CI on `main` must be green on all three systems.
-   Before tagging, run `npm audit --include=dev --audit-level=high`. Stop on errors or any high
-   or critical finding. Neither CI nor release builds allow exceptions.
-3. Dry run: **Actions → Release → Run workflow**. Choose a branch, not a tag. Set `target` to
-   `all` or one target, such as `macos-arm64`. A shared dependency audit runs on Linux first.
-   If it fails, no builds start. If GitHub cannot allocate a runner, use **Re-run failed jobs**
-   instead of restarting the whole run. Download installers from the artifacts. Manual runs
-   never publish a release.
-4. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z` (the tag must equal the version in
-   `package.json`, the workflow checks it, and it builds nothing until CI is green for that commit).
-5. The **Release** workflow builds on Linux x64 and arm64 (AppImage, deb, rpm; built on Ubuntu
-   26.04, so they target Ubuntu 26.04+ and other distributions with a glibc that new), macOS (dmg
-   and zip, Apple Silicon only) and Windows x64 and arm64 (installer and portable), each on a runner
-   of its own architecture, and attaches everything to a **draft** release. Review the artifacts,
-   then publish the draft.
-6. The workflow also attaches `SHA256SUMS.txt` and a build attestation (needs the `id-token` and
-   `attestations` permissions of the publish job). Before publishing: replace the generated notes
-   with the `[X.Y.Z]` section of the changelog, install at least one bundle and check sign-in,
-   browsing and sync.
+2. On the exact `main` commit run `npm run check` and `npm run e2e` with the isolated test profile.
+   Wait for CI (including all three systems and E2E) and CodeQL. Review each security alert and
+   record the fix or dismissal rationale in GitHub Security. Open alerts block local approval.
+3. **Actions → Release → Run workflow** on `main`, `target: all`. Other branches and single targets
+   are for testing only. Retry only failed jobs. Inspect all five archives (12 installers): check
+   the application contents, notices and private data. Do not upload logs or personal information.
+4. Save the original `installers-*.zip` archives outside the repository. From a clean checkout on
+   macOS or Linux, run `node scripts/release-gate.mjs RUN_ID ZIP_DIR` with the numeric Release run ID
+   and archive directory. This checks all five digests and requires GitHub CLI access to all three
+   alert feeds. Only after review, set the Actions repository variable
+   `DIYA_RELEASE_REVIEW` to the printed value after `=`. This is a maintainer approval, not a secret.
+   The script only reads GitHub. Do not put a personal token in Actions.
+5. Within 24 hours, tag that commit: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag must match
+   `package.json`. The workflow rechecks the head of `main`, CI, CodeQL, npm audit and the approved
+   run, archive IDs and digests. It uses those exact archives, **without rebuilding**. Missing,
+   expired or changed inputs block the draft. A new review is required after a change.
+6. Check the **draft** contains only the 12 installers and `SHA256SUMS.txt`. Verify the attestation
+   and source commit, replace generated notes with the changelog section, install a package and
+   check sign-in, browsing and sync. Publish manually. A manual workflow run never publishes.
+
+High and critical npm findings always block release. For a low or moderate advisory only, a reviewed
+PR may add its numeric `source`, `name`, `range`, `severity` from `npm audit --json`, `evidence`
+(impact, mitigation and review reference) and `expires` (YYYY-MM-DD, midnight UTC, within 14 days)
+to `scripts/release-exceptions.json`. Remove stale exceptions. The maintainer approves the exact
+commit and exceptions together. No exceptions for signature, integrity or test failures.
 
 The build runs `node scripts/notices.mjs` to collect licenses in `dist/notices`.
 The Release workflow checks the unpacked application before uploading artifacts.

@@ -1,8 +1,7 @@
 name: Release
 
-# Push a tag like v0.2.8 (the version in package.json must match) to build installers for
-# macOS arm64 (dmg, zip), Windows x64 and arm64 (nsis, portable) and Linux x64 and arm64
-# (AppImage, deb, rpm) and attach them to a draft GitHub release. See docs/RELEASING.en.md.
+# Build once on a branch. A version tag promotes reviewed main artifacts to a draft.
+# See docs/RELEASING.en.md for the required maintainer review.
 on:
   push:
     tags: ['v*']
@@ -22,25 +21,14 @@ jobs:
     name: Check release inputs
     outputs:
       matrix: ${{ steps.targets.outputs.matrix }}
+      run: ${{ steps.review.outputs.run }}
+      ids: ${{ steps.review.outputs.ids }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
     steps:
-      - name: Look up the CI run of the tagged commit
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          url="repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs"
-          ok=$(gh api "${url}?head_sha=${GITHUB_SHA}&event=push" \
-            --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')
-          if [ "$ok" -lt 1 ]; then
-            echo "::error::CI has not passed on ${GITHUB_SHA}. Wait, then re-run this workflow."
-            exit 1
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -56,12 +44,24 @@ jobs:
         shell: bash
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
       - run: npm audit --include=dev --audit-level=high
+        if: github.event_name == 'workflow_dispatch'
+      - name: Audit the tagged source without a GitHub token
+        if: github.event_name == 'push'
+        run: npm audit --include=dev --audit-level=high --json > "$RUNNER_TEMP/audit.json"
+      - id: review
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_REVIEW: ${{ vars.DIYA_RELEASE_REVIEW }}
+        run: node scripts/release-gate.mjs --verify "$RUNNER_TEMP/audit.json"
       - id: targets
         env:
           TARGET: ${{ inputs.target || 'all' }}
         run: node scripts/release-matrix.mjs >> "$GITHUB_OUTPUT"
 
   build:
+    if: github.event_name == 'workflow_dispatch'
     name: Build (${{ matrix.os }}, ${{ matrix.arch }})
     needs: preflight
     runs-on: ${{ matrix.os }}
@@ -134,20 +134,51 @@ jobs:
 
   publish:
     name: Draft release
-    needs: build
+    needs: preflight
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
       id-token: write # sign the build attestation
       attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: installers-*
-          merge-multiple: true
-          path: release
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.preflight.outputs.run }}
+          artifact-ids: ${{ needs.preflight.outputs.ids }}
+          digest-mismatch: error
+          path: reviewed
+      - name: Require exactly the reviewed installer set
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+          prefix="diya-${GITHUB_REF_NAME#v}"
+          expected=(
+            "$prefix"-linux-{amd64,arm64}.deb
+            "$prefix"-linux-{aarch64,x86_64}.rpm
+            "$prefix"-linux-{arm64,x86_64}.AppImage
+            "$prefix"-mac-arm64.{dmg,zip}
+            "$prefix"-win-{x64,arm64}{,-portable}.exe
+          )
+          mkdir release
+          dirs=(reviewed/*)
+          test "${#dirs[@]}" = 5
+          for dir in "${dirs[@]}"; do
+            [[ -d "$dir" && ! -L "$dir" ]]
+            files=("$dir"/*)
+            test "${#files[@]}" -gt 0
+            for file in "${files[@]}"; do
+              [[ -f "$file" && -s "$file" && ! -L "$file" && ! -e "release/${file##*/}" ]]
+              mv -- "$file" release/
+            done
+          done
+          actual=(release/*)
+          test "${#actual[@]}" = "${#expected[@]}"
+          for name in "${expected[@]}"; do test -f "release/$name"; done
       # The installers are not code-signed: a checksum list and a signed build attestation are
       # what a user can check a download against (see README, "Verify the download").
       - name: Checksums

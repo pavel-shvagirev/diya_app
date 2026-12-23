@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { copyNotices, verifyNotices, verifyPackagePaths } from './notices.mjs';
+import { copyNotices, verifyNotices, verifyPackagePaths, verifyMetadata } from './notices.mjs';
+
+test('only project attribution in the application manifest and package settings', () => {
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+  verifyMetadata(pkg, pkg);
+  assert.throws(() => verifyMetadata(pkg, { ...pkg, author: 'Fixture' }));
+  pkg.build.linux.maintainer = 'Fixture';
+  assert.throws(() => verifyMetadata(pkg, pkg));
+});
 
 test('exclude Windows build records and private files from distributions', () => {
   verifyPackagePaths(['/node_modules/better-sqlite3/prebuilds/win32-x64.node']);
@@ -14,6 +22,11 @@ test('exclude Windows build records and private files from distributions', () =>
     '/dist/main/main.js.map',
     '/dist/.env.local',
     '/plans/report.md',
+    '/dist/private.db-wal',
+    '/dist/logs/diya.log.1',
+    '/dist/client-secret.bin',
+    '/dist/token.bin',
+    '/dist/settings.json',
   ])
     assert.throws(() => verifyPackagePaths([path]), /Unexpected package entry/);
 });
