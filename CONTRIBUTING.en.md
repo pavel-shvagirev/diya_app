@@ -60,6 +60,9 @@ if a native-module error appears after switching, run `npm run native:rebuild:no
 
 ## Rules
 
+- Credit `Diya contributors` in packages. Use Issues for support and [SECURITY.en.md](SECURITY.en.md)
+  for vulnerabilities. Keep the GitHub account in repository URLs and CODEOWNERS. Preserve commit
+  authorship, signatures and required copyright notices.
 - Prose in Markdown and YAML stays within 100 columns (`npm run lint:md`, `npm run lint:yaml`);
   tables and code blocks are exempt.
 - Small, focused pull requests; one logical change per commit (`feat:`, `fix:`, `docs:`, …).

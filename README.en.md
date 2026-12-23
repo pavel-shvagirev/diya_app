@@ -180,8 +180,10 @@ Everything is in the app data folder; nothing is stored in the registry or elsew
 Theme choice is kept in the app's browser storage inside the same folder. The sync folder you
 chose holds your files; the app adds nothing to it except conflict copies.
 
-**Sign out** in Settings deletes `token.bin`. To remove everything, quit the app and delete the
-folder. To revoke the app's access on Yandex's side, remove it from the applications with
+**Sign out** in Settings deletes `token.bin`. To remove the app's local data, quit Diya and delete
+its app data folder. Do not delete the sync folder: it contains your files.
+
+To revoke the app's access on Yandex's side, remove it from the applications with
 access to your account in your Yandex ID security settings.
 
 Set `YADISK_USER_DATA` to use another folder (portable use, tests).
