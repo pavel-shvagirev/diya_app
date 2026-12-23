@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNative } from './build-inputs.mjs';
 
@@ -51,6 +51,11 @@ function signedPins(archive, pins) {
   }
 }
 
+// Keep SBOM names portable. ASAR splits lookup paths on the host separator.
+export function archiveReader(archive, extractFile, separator = sep) {
+  return p => extractFile(archive, p.replaceAll('/', separator));
+}
+
 export function inventory(paths, read, versions, pins, fonts) {
   const modules = paths.filter(p => p.startsWith('node_modules/') && p.endsWith('/package.json'));
   deepStrictEqual(
@@ -86,7 +91,7 @@ if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     '@electron/asar'
   );
   const paths = listPackage(archive).map(p => p.replaceAll('\\', '/').replace(/^\//, ''));
-  const read = p => extractFile(archive, p);
+  const read = archiveReader(archive, extractFile);
   const { packages } = JSON.parse(readFileSync('package-lock.json'));
   const { name, version } = JSON.parse(read('package.json'));
   ok(name === packages[''].name && version === packages[''].version);
