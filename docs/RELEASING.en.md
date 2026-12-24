@@ -69,3 +69,17 @@ The inventory covers ASAR modules and hashes of JavaScript, SQLite and fonts. El
 libraries are listed as build inputs, not an exhaustive inventory of Chromium components.
 Do not publish on mismatch. To recover from a blocked merge, the owner compares saved branch and
 tag rules, repairs only the failing check and reruns it without bypassing protection.
+
+## Comparing builds
+
+Run **Repro** manually on a trusted branch. Select one target (default: `linux-x64`) or `all`.
+Each target builds the same commit twice on one runner, with separate directories and caches.
+The workflow does not publish artifacts or replace the Release checks. It requires network access.
+
+To compare two local release directories from the same platform, run
+`node scripts/repro.mjs first/release second/release`. The check compares relative paths and
+SHA-256 digests of the resources, including the ASAR, unpacked native files and the SBOM.
+It ignores filesystem timestamps, not signed bytes. Missing or changed payloads fail the check.
+Installer names must match. Different installer bytes are reported separately: inspect the
+containers before distributing them. A pass alone does not establish byte-for-byte reproducibility
+of installers, the whole Electron runtime or builds on another machine.

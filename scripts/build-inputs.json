@@ -1,13 +1,13 @@
 {
   "sqlite": {
-    "darwin-arm64.node": "98e0e8acd01c632fe5615243e1296af0372826f8783b18fc31c506f73c47459c",
-    "darwin-x64.node": "e6db154afe9d250e242e2ea3d45d273718ab80a0751d08873637553031752d21",
-    "linux-arm64.node": "8ba771f284dfd9430e3ef8e2ffc373ed7cc5a92fc7c4c0c7baf39dd672863485",
-    "linux-x64.node": "6fd4292c6c5f352436cd85c9e1cb286978efa43c20ae350973f83414ced9991d",
-    "linuxmusl-arm64.node": "09d5927246024b6d93c079ae1079554cbdd85790792342bf24636987dce7a786",
-    "linuxmusl-x64.node": "d661495d2dd4a026ccda893dd8ea1e2c245c3a681bd28224064953c8a9cc0a72",
-    "win32-arm64.node": "a47870d114b98baecaff0baa51cfb93d6280d43f064280adaadefafb6949f1bf",
-    "win32-x64.node": "e21e5efd71fba66578e95b62554d9028064a80dafd7221bf8a8ef155de8d240a"
+    "darwin-arm64.node": "c45fd39d66a36bb4683a78ec6395429af0c4f0ebbbeea64ffc36c3a2380a3e03",
+    "darwin-x64.node": "ebdc3de0ca192960581fd9c67967876d374114e1d1ee72da47d8c74eec2d2faa",
+    "linux-arm64.node": "bfa8c1f220b9430cb99c1197d5772e255aad3c90847572a202b29872ce1bcb4e",
+    "linux-x64.node": "1a03a2916dd210925f8a074d460f0f7a2a28b1aeed2a1c3e2bf1a3b0322276cf",
+    "linuxmusl-arm64.node": "3cecb8ff08dfc3a8dca4af25f5b0f47c5e6b542b9b0ebbabaa06cf1339615fea",
+    "linuxmusl-x64.node": "83fa110c518d8a0f17625053473e7d25d251b8b28a321c35a59f815e11bbe78e",
+    "win32-arm64.node": "0f9141489eb25c9605a690e23867e1ff71f8b542caaa7ef9c1317149ca558df4",
+    "win32-x64.node": "2442992c114c9dcaa299c2495370f09a890e02706e96c642f9f8d61ce2998848"
   },
   "tools": {
     "7zip@1.0.0/7zip-darwin-arm64.tar.gz": "496a341abe210aae1a25bc202ee97f6de6c76a3dc80f91d96616be05502d72c1",

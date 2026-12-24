@@ -54,8 +54,8 @@
     "icons": "python3 scripts/make-icons.py"
   },
   "dependencies": {
-    "better-sqlite3": "13.0.3",
-    "chokidar": "6.0.0",
+    "better-sqlite3": "13.2.0",
+    "chokidar": "6.0.1",
     "undici": "8.14.1"
   },
   "devDependencies": {
