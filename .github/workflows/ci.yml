@@ -104,7 +104,7 @@ jobs:
           node scripts/check-repository.mjs "$BASE"
           node --test scripts/check-repository.test.mjs
           node --test scripts/release-gate.test.mjs scripts/dependency-review.test.mjs
-          node --test scripts/promotion.test.mjs scripts/sbom.test.mjs
+          node --test scripts/promotion.test.mjs scripts/sbom.test.mjs scripts/repro.test.mjs
       - run: node scripts/check-dependencies.mjs && node --test scripts/check-dependencies.test.mjs
         working-directory: candidate
       - run: npm audit --include=dev --audit-level=high

@@ -1,0 +1,84 @@
+name: Repro
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Compare two builds of the same branch revision
+        type: choice
+        default: linux-x64
+        options: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64, all]
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: select
+        env:
+          TARGET: ${{ inputs.target }}
+        run: node scripts/release-matrix.mjs >> "$GITHUB_OUTPUT"
+
+  compare:
+    needs: targets
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - name: Check preinstalled rpm (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: test "$(dpkg-query -W -f='${Version}' rpm)" = '6.0.1-1build1'
+      - name: Compare two clean builds without publishing
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          SCRIPT: ${{ matrix.script }}
+          ARCH: ${{ matrix.arch }}
+          OS_LABEL: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$(npm --version)" = 10.9.9
+          for side in a b; do
+            dir="$RUNNER_TEMP/repro-$side"
+            mkdir "$dir"
+            git archive "$GITHUB_SHA" | tar -xf - -C "$dir"
+            (
+              cd "$dir"
+              export ELECTRON_BUILDER_CACHE="$RUNNER_TEMP/tools-$side"
+              export ELECTRON_CACHE="$RUNNER_TEMP/electron-$side"
+              export npm_config_cache="$RUNNER_TEMP/npm-$side"
+              node scripts/check-dependencies.mjs
+              npm ci --ignore-scripts --no-audit --no-fund
+              npm audit --include=dev --audit-level=high
+              node scripts/audit-signatures.mjs
+              node scripts/build-inputs.mjs
+              npm run build
+              node scripts/build-inputs.mjs --seed
+              npm run "$SCRIPT" -- --"$ARCH"
+              shopt -s nullglob
+              dirs=(release/*-unpacked/resources release/mac*/*.app/Contents/Resources)
+              test "${#dirs[@]}" = 1
+              node scripts/notices.mjs "${dirs[0]}"
+              node scripts/sbom.mjs "${dirs[0]}" "release/diya-$OS_LABEL-$ARCH.cdx.json"
+            )
+          done
+          node scripts/repro.mjs "$RUNNER_TEMP/repro-a/release" "$RUNNER_TEMP/repro-b/release"
