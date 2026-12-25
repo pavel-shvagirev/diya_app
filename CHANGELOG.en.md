@@ -5,6 +5,13 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- A software bill of materials (SBOM) for each platform and architecture. The app now includes
+  third-party license texts.
+
 ### Changed
 
 - Active sync requests a scan after a Trash restore instead of waiting for the next poll.
@@ -17,9 +24,15 @@ versions: [SemVer](https://semver.org/).
 
 ### Fixed
 
-- Sync no longer recreates a missing local root and treats it as a bulk deletion on the next run.
+- Sync stops if the local root is missing. It no longer recreates an empty folder and interprets
+  it as a bulk deletion on the next run.
 - Sync rechecks Disk contents before deletion. If the response is lost, a surviving or restored
   copy is downloaded instead of deleted again.
+
+### Security
+
+- Release drafts use only reviewed builds from `main`. Maintainers can verify the provenance and
+  checksums of installers and SBOMs before publication.
 
 ## [0.2.8] - 2026-11-06
 
