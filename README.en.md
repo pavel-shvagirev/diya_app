@@ -143,22 +143,10 @@ To remove: delete the entry (Login Items list, the shortcut, the `.desktop` file
 
 ## Build from source
 
-Use Node.js 22.24.0 (`.nvmrc`) and npm 10.9.9 to match CI. Before `npm start`, set
-`YADISK_USER_DATA` to a separate test directory and use a dedicated test sync folder.
-Otherwise Diya uses the installed app’s profile.
-
-```sh
-node scripts/check-dependencies.mjs
-npm ci --ignore-scripts --no-audit --no-fund
-node scripts/audit-signatures.mjs  # npm audit signatures and provenance checks (as in CI)
-npm run prepare
-npm run native:rebuild:node
-npm run check      # lint (code, Markdown, YAML) + typecheck + format + tests with coverage
-npm start          # build and run
-npm run e2e        # the real app against an in-memory Disk (needs a display)
-npm run build && npm run native:rebuild:electron
-npm run dist       # installers for the current OS into release/
-```
+- [Build locally](docs/RELEASING.en.md#local-build): from dependency setup to an installer for
+  your OS. Use a separate profile and a test account when testing.
+- [Build with GitHub Actions](docs/RELEASING.en.md#build-with-github-actions): select a target,
+  run from the website or `gh`, download and check archives without publishing.
 
 For device sign-in, enter your application ID and secret on the sign-in screen or set
 `YADISK_CLIENT_ID` and `YADISK_CLIENT_SECRET` ([docs/SIGN_IN.en.md](docs/SIGN_IN.en.md)). Release process:

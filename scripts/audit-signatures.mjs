@@ -40,7 +40,7 @@ export async function checkProvenance(packages, policy, log, hasStatement) {
 }
 
 export function npmModule(name) {
-  // Use only npm's bundled reader, never dependencies from the candidate's node_modules.
+  // Use only npm's bundled modules, never dependencies from the candidate's node_modules.
   const bin = dirname(process.execPath);
   const modules =
     process.platform === 'win32' ? join(bin, 'node_modules') : resolve(bin, '../lib/node_modules');
@@ -79,14 +79,15 @@ export async function seedAttestations(cache) {
   }
 }
 
-async function checkCache(cache, log) {
+function npmCache() {
+  return execFileSync('npm', ['config', 'get', 'cache'], {
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  }).trim();
+}
+
+async function checkCache(dir, log) {
   const reader = npmModule('cacache');
-  const dir =
-    cache ??
-    execFileSync('npm', ['config', 'get', 'cache'], {
-      encoding: 'utf8',
-      shell: process.platform === 'win32',
-    }).trim();
   const policy = JSON.parse(readFileSync(new URL('./provenance.json', import.meta.url), 'utf8'));
   const { packages } = JSON.parse(readFileSync('node_modules/.package-lock.json', 'utf8'));
   const count = await checkProvenance(packages, policy, log, async url => {
@@ -109,24 +110,32 @@ async function checkCache(cache, log) {
   console.log(`Verified provenance for ${count} package versions`);
 }
 
-async function audit(attempt) {
+export async function audit(attempt, run = spawnSync) {
   // Do not reuse a malformed response cached by the previous attempt.
-  const cache = attempt ? mkdtempSync(join(tmpdir(), 'diya-npm-')) : null;
+  const cache = attempt ? mkdtempSync(join(tmpdir(), 'diya-npm-')) : npmCache();
   try {
-    if (cache) await seedAttestations(cache);
-    const result = spawnSync('npm', ['audit', 'signatures', '--json', '--loglevel=http'], {
+    if (attempt) await seedAttestations(cache);
+    // npm verifies attestations in parallel. Finish updating trusted_root.json before
+    // those workers can read or replace the same file in a cold cache.
+    const tuf = npmModule('@sigstore/tuf');
+    try {
+      await tuf.getTrustedRoot({ cachePath: join(cache, '_tuf') });
+    } catch {
+      throw new Error('Sigstore trusted root verification failed');
+    }
+    const result = run('npm', ['audit', 'signatures', '--json', '--loglevel=http'], {
       encoding: 'utf8',
       shell: process.platform === 'win32',
       env: {
         ...process.env,
-        npm_config_maxsockets: cache ? '8' : '4',
-        ...(cache ? { npm_config_cache: cache } : {}),
+        npm_config_maxsockets: attempt ? '8' : '4',
+        npm_config_cache: cache,
       },
     });
     if (result.status === 0) await checkCache(cache, result.stderr);
     return result;
   } finally {
-    if (cache) rmSync(cache, { recursive: true, force: true });
+    if (attempt) rmSync(cache, { recursive: true, force: true });
   }
 }
 
@@ -157,7 +166,11 @@ function finding(entry, fallback) {
     kind = 'publish';
   if (['https://slsa.dev/provenance/v1', 'https://slsa.dev/provenance/v0.2'].includes(predicate))
     kind = 'SLSA';
-  return `${id} EATTESTATIONVERIFY (${kind})`;
+  const detail =
+    entry.message === `${id} failed to verify attestation: Unexpected end of JSON input`
+      ? ' [incomplete JSON]'
+      : '';
+  return `${id} EATTESTATIONVERIFY (${kind})${detail}`;
 }
 
 export async function verify(run = audit, wait = sleep) {

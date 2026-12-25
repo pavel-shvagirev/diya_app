@@ -31,7 +31,7 @@ touching UI.
 node scripts/check-dependencies.mjs
 node --test scripts/check-dependencies.test.mjs
 npm ci --ignore-scripts --no-audit --no-fund
-npm audit signatures
+node scripts/audit-signatures.mjs
 node scripts/build-inputs.mjs
 npm run prepare
 npm run native:rebuild:node

@@ -149,22 +149,10 @@ Linux). Без хранилища Diya не сохраняет ни сеанс, 
 
 ## Сборка из исходников
 
-Для сборки используйте Node.js 22.24.0 (`.nvmrc`) и npm 10.9.9, как в CI. До `npm start` укажите
-в `YADISK_USER_DATA` отдельную тестовую папку данных и используйте отдельную папку для тестовой
-синхронизации. Иначе Diya использует профиль установленной программы.
-
-```sh
-node scripts/check-dependencies.mjs
-npm ci --ignore-scripts --no-audit --no-fund
-node scripts/audit-signatures.mjs  # npm audit signatures и проверка происхождения пакетов, как в CI
-npm run prepare
-npm run native:rebuild:node
-npm run check      # линтер (код, Markdown, YAML) + типы + формат + тесты с проверкой покрытия
-npm start          # собрать и запустить
-npm run e2e        # настоящее приложение против Диска в памяти (нужен дисплей)
-npm run build && npm run native:rebuild:electron
-npm run dist       # установщики для текущей ОС в release/
-```
+- [Сборка на компьютере](docs/RELEASING.md#локальная-сборка): от установки зависимостей до
+  установщика для своей ОС. Для проверки используйте отдельный профиль и тестовый аккаунт.
+- [Сборка в GitHub Actions](docs/RELEASING.md#сборка-в-github-actions): выбор платформы,
+  запуск через сайт или `gh`, скачивание и проверка архивов без публикации.
 
 Для входа по коду введите ID и секрет приложения на экране входа или задайте переменные
 `YADISK_CLIENT_ID` и `YADISK_CLIENT_SECRET` ([docs/SIGN_IN.md](docs/SIGN_IN.md)).
