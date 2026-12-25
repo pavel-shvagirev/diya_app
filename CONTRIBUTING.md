@@ -6,16 +6,18 @@
 
 ```sh
 node scripts/check-dependencies.mjs
+node --test scripts/check-dependencies.test.mjs
 npm ci --ignore-scripts --no-audit --no-fund
 npm audit signatures
+node scripts/build-inputs.mjs
 npm run prepare
 npm run native:rebuild:node
-npm start            # собрать и запустить
-npm run check        # линтер (код, Markdown, YAML) + типы + формат + тесты
+npm run check        # линтер (код, Markdown, YAML) + типы + формат + тесты с покрытием
+npm start            # собрать и запустить, предварительно задав временную папку в YADISK_USER_DATA
 npm run e2e          # настоящее приложение против Диска в памяти (нужен дисплей)
 ```
 
-При ошибке загрузки или отсутствии ключа проверки подписи CI повторяет полную проверку
+При временной ошибке загрузки или отсутствии ключа подписи CI повторяет проверку подписей
 с новым кешем через 20 и 40 секунд. Если третья попытка не удалась, сборка останавливается.
 При повторе для трёх точных версий используются исходные публичные ответы npm из
 `scripts/attestations/`. Источник: `https://registry.npmjs.org/-/npm/v1/attestations/<имя>@<версия>`.
@@ -39,7 +41,6 @@ CI запускает `node scripts/audit-signatures.mjs` с закреплён�
 В PR также действует проверка из базовой ветки. Новые разрешения для установочных скриптов
 согласуйте отдельным изменением. Прямые зависимости фиксируются точно. CI и сборка релизов
 блокируют High и Critical во всём дереве.
-До установки: `node --test scripts/check-dependencies.test.mjs`.
 После установки: `node --test scripts/tar-compat.test.mjs scripts/minimatch-compat.test.mjs`.
 При обновлении сборщика пересмотрите ограничения tar, plist, semver, node-gyp и minimatch. Проверьте
 вложенные версии через `npm ls --all` и сборки всех платформ. Парсер TypeScript объявляет
@@ -57,9 +58,10 @@ CI запускает `node scripts/audit-signatures.mjs` с закреплён�
 Electron сверьте SHA-256 архивов релиза с `electron/checksums.json` и только затем обновите
 `build.electronDownload.checksums`. Не отключайте проверку.
 
-`npm test` пересобирает `better-sqlite3` под Node, `npm start` — под Electron; если
-после переключения появляется ошибка нативного модуля, выполните `npm run native:rebuild:node`
-или `npm run native:rebuild:electron`.
+`npm test` пересобирает `better-sqlite3` под Node, а `npm start` и `npm run e2e` — под Electron.
+`npm run check` вызывает `test:coverage` без `pretest`. После запуска Electron перед `npm run check`
+выполните `npm run native:rebuild:node`. Для ручной пересборки под Electron выполните
+`npm run native:rebuild:electron`.
 
 ## Изменения зависимостей
 
@@ -80,10 +82,10 @@ Dependabot ждёт семь дней для обычных обновлений
 - Изменение поведения идёт вместе с тестом; исправление ошибки начинается с падающего теста,
   который её воспроизводит.
 - Не придумывайте форму ответа API в моках: берите её из официальной документации Яндекс Диска
-  (<https://yandex.com/dev/disk-api/doc/ru/>) и указывайте страницу в тесте.
+  (<https://yandex.ru/dev/yandex-360/disk/rest/ru/>) и указывайте страницу в тесте.
 - Интерфейс: следуйте [docs/DESIGN.md](docs/DESIGN.md) (только токены, без жёстко заданных цветов,
   подсказка на каждой кнопке действия). Каждая видимая пользователю строка добавляется на обоих
-  языках (`strings.ts`).
+  языках (`strings.ts` для рендерера, `menu-strings.ts` для главного процесса).
 - Всё, что влияет на безопасность, описывайте в PR; функция с известной проблемой отключается через
   `src/shared/features.ts` и отклоняется в главном процессе.
 - Для изменений, видимых пользователю, обновляйте `CHANGELOG.md` и `CHANGELOG.en.md`; пары

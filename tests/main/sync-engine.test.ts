@@ -198,6 +198,58 @@ describe('SyncEngine', () => {
     expect(engine.getProgress().totalFiles).toBe(0);
   });
 
+  it('bounds parallel listings and downloads and counts concurrent progress once', async () => {
+    for (let i = 0; i < 9; i++) remote.put(`/Sync/d${i}/a`, 'ab');
+    let listing = 0,
+      downloading = 0,
+      maxLists = 0,
+      maxDownloads = 0;
+    const list = remote.list.bind(remote);
+    const download = remote.download.bind(remote);
+    const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+    remote.list = async (...args) => {
+      maxLists = Math.max(maxLists, ++listing);
+      await tick();
+      listing--;
+      return list(...args);
+    };
+    remote.download = async (...args) => {
+      maxDownloads = Math.max(maxDownloads, ++downloading);
+      args[2](1, 2);
+      await tick();
+      downloading--;
+      return download(...args);
+    };
+    const totals: number[] = [];
+    engine.onProgress(p => totals.push(p.doneBytes));
+    await engine.syncNow();
+    expect(remote.listCalls.filter(d => d === '/Sync')).toHaveLength(1);
+    expect(maxLists).toBe(4);
+    expect(maxDownloads).toBeGreaterThan(1);
+    expect(maxDownloads).toBeLessThanOrEqual(3);
+    expect(totals).toEqual([...totals].sort((a, b) => a - b));
+    expect(engine.getProgress()).toMatchObject({ doneFiles: 9, doneBytes: 18, failures: [] });
+  });
+
+  it('does not execute a partial plan when a concurrent listing fails', async () => {
+    remote.put('/Sync/a/file', 'a');
+    remote.put('/Sync/b/file', 'b');
+    const list = remote.list.bind(remote);
+    let finished = false;
+    remote.list = async d => {
+      if (d === '/Sync/a') throw new Error('offline');
+      if (d === '/Sync/b') {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        finished = true;
+      }
+      return list(d);
+    };
+    await engine.syncNow();
+    expect(finished).toBe(true);
+    expect(engine.getProgress().error).toContain('offline');
+    expect(remote.downloads).toBe(0);
+  });
+
   it('syncs nested folders in both directions, including empty ones', async () => {
     write('a/b/c.txt', 'deep');
     mkdirSync(local('emptyLocal'));
@@ -1531,6 +1583,22 @@ describe('SyncEngine', () => {
       await e.syncNow();
       expect(existsSync(inRoot('cached'))).toBe(false);
       expect(remote.mkdirCalls).toEqual([]);
+    });
+
+    it('starts a full scan after restore but respects pause', async () => {
+      const e = makeRoot();
+      e.start();
+      try {
+        await vi.waitFor(() => expect(e.getProgress().lastSync).not.toBeNull());
+        remote.dirs.add('/restored');
+        e.invalidateRemote(true);
+        await vi.waitFor(() => expect(existsSync(inRoot('restored'))).toBe(true));
+      } finally {
+        e.stop();
+      }
+      const sync = vi.spyOn(e, 'syncNow');
+      e.invalidateRemote(true);
+      expect(sync).not.toHaveBeenCalled();
     });
 
     it('invalidateRemote makes the next run read the whole tree', async () => {

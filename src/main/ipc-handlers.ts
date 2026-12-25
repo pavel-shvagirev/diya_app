@@ -133,8 +133,8 @@ export function registerIpcHandlers(
    * tree is out of date, so the next run reads the whole tree. Also after a failed call: the Disk
    * may have changed before the error.
    */
-  const changesDisk = <T>(work: Promise<T>): Promise<T> =>
-    work.finally(() => syncEngine?.invalidateRemote());
+  const changesDisk = <T>(work: Promise<T>, afterRestore = false): Promise<T> =>
+    work.finally(() => syncEngine?.invalidateRemote(afterRestore));
 
   // ── Auth ───────────────────────────────────────────────────
 
@@ -339,8 +339,8 @@ export function registerIpcHandlers(
   });
   reg(CH.TRASH_RESTORE, (_e, p: string, name?: unknown) => {
     validateRemotePath(p);
-    if (name === undefined) return changesDisk(needClient().restoreFromTrash(p));
-    return changesDisk(needClient().restoreFromTrash(p, validateResourceName(name)));
+    if (name === undefined) return changesDisk(needClient().restoreFromTrash(p), true);
+    return changesDisk(needClient().restoreFromTrash(p, validateResourceName(name)), true);
   });
   reg(CH.TRASH_DELETE, (_e, p: string) => {
     validateRemotePath(p);

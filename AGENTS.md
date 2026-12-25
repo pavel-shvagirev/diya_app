@@ -29,15 +29,17 @@ touching UI.
 
 ```sh
 node scripts/check-dependencies.mjs
+node --test scripts/check-dependencies.test.mjs
 npm ci --ignore-scripts --no-audit --no-fund
 npm audit signatures
+node scripts/build-inputs.mjs
 npm run prepare
 npm run native:rebuild:node
-npm start                 # build + run (rebuilds better-sqlite3 for Electron)
-npm run check             # THE gate: lint (code, md, yaml) + types + prettier + tests
+npm run check             # THE gate: lint (code, md, yaml) + types + prettier + tests with coverage
+npm start                 # build + run with YADISK_USER_DATA set to a temp folder (see Pitfalls)
 npm test                  # vitest (pretest rebuilds better-sqlite3 for Node)
 npm run e2e               # real app vs fake Disk; needs a display; E2E_SHOTS=dir saves screenshots
-npm run dist              # installers for this OS into release/
+npm run build && npm run dist  # compile first, then package into release/
 npm run icons             # regenerate build/icon.png, build/icons/ (Linux sizes), tray/window icons
 ```
 
@@ -71,8 +73,9 @@ relevant test, `npm run e2e` for UI/lifecycle changes).
 ## Pitfalls
 
 - **better-sqlite3 ABI flips:** `npm test` builds it for Node, `npm start`/`npm run e2e` for
-  Electron. If Electron says "NODE_MODULE_VERSION", run `npm run native:rebuild:electron`; if
-  Vitest does, `npm run native:rebuild:node`.
+  Electron. `npm run check` calls `test:coverage` directly, so run `npm run native:rebuild:node`
+  first after an Electron run. If Electron says "NODE_MODULE_VERSION", run
+  `npm run native:rebuild:electron`; if Vitest does, `npm run native:rebuild:node`.
 - **Never point a dev or e2e run at a real profile or sync folder.** Set `YADISK_USER_DATA` to a
   temp folder (`e2e/smoke.cjs` does). A second running copy holds the single-instance lock.
 - Hotkeys are not simulated in e2e; window close/quit paths are driven through the API.
@@ -87,8 +90,8 @@ plain name (`README.md`, shown first on GitHub), the English one the `.en.md` su
 `docs/DESIGN.md`, this file.
 
 - Open work and quality plans: `plans/` (git-ignored, local to a checkout, may be absent;
-  `plans/TODO.en.md` has priorities P1–P3). User-visible changes: `CHANGELOG.en.md`. Do not add
-  status files to tracked paths.
+  `plans/TODO.en.md` has priorities P1–P3). User-visible changes: `CHANGELOG.md` and
+  `CHANGELOG.en.md`. Do not add status files to tracked paths.
 - When behaviour, a data file, a command or a hotkey changes, update the docs in the same change.
 
 ## Git

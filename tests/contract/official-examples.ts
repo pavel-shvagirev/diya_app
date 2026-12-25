@@ -1,6 +1,6 @@
 /**
  * Response examples copied from the official Yandex Disk REST API reference, English edition
- * (https://yandex.com/dev/disk-api/doc/en/reference/…). They are the contract the client is
+ * (https://yandex.ru/dev/yandex-360/disk/rest/en/reference/response-objects). The client is
  * tested against: nothing here is invented. Where the reference gives only a placeholder (the
  * `_embedded` of a Resource, the items of a ResourceList) the object is assembled from the
  * documented samples and field lists, and the comment says so.
@@ -132,7 +132,7 @@ export const ERROR_OBJECT = {
 };
 
 /**
- * reference/all-files (https://yandex.com/dev/disk-api/doc/ru/reference/all-files): the
+ * reference/all-files (https://yandex.ru/dev/yandex-360/disk/rest/ru/reference/all-files): the
  * FilesResourceList sample, the response of `GET /v1/disk/resources/files`. Only files, no `total`.
  */
 export const FILES_RESOURCE_LIST = {

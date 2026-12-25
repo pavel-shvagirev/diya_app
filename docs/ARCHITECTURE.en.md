@@ -1,6 +1,6 @@
 # Architecture
 
-Electron app, three processes of code:
+Electron layers (preload runs in the renderer process):
 
 | Layer    | Where          | Role                                                                                                                               |
 | -------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -16,15 +16,16 @@ Electron app, three processes of code:
 - **`yandex-api.ts`** — REST client for `https://cloud-api.yandex.net/v1/disk` (list with
   pagination, the flat list of all files, upload/download links, copy/move/delete/mkdir,
   publish/unpublish, trash with its folders and restore under a new name, operations). Retries
-  429/5xx with backoff, polls 202 operations (only on the API origin), on 401 tries the refresh
-  token once and otherwise signs out. Calls take an optional `AbortSignal`.
+  429/5xx with backoff except for DELETE, polls 202 operations on the API origin and on 401
+  tries a token refresh once before signing out. Sync calls take an optional `AbortSignal`.
 - **`network.ts`** — makes every `fetch` of the main process go through undici 8 (HTTP/1.1), because
   the client bundled with Electron 45 can crash the process while a download is being written
   (nodejs/undici#5360). Called first in `main.ts`.
 - **`oauth.ts`, `auth-service.ts`, `app-config.ts`, `token-store.ts`** — sign-in by the Yandex OAuth
   _device flow_ (code shown in the app, confirmed in a browser; no redirect URI; the user's own
   application ID and secret), token refresh, Client ID resolution (typed → `YADISK_CLIENT_ID`;
-  builds carry no ID), encrypted session file.
+  builds carry no ID), encrypted session file. The secret comes from memory, encrypted storage
+  or `YADISK_CLIENT_SECRET`, in that order.
 - **`language.ts`** — the interface language (system / ru / en, kept in `settings.json`): native
   menus read it, pages get it as `?lang=` when loaded, so a change reloads the windows. Strings live
   in `src/renderer/lib/strings.ts` (pages) and `menu-strings.ts` (menus, tray).
@@ -47,34 +48,44 @@ Electron app, three processes of code:
 
 ## Sync
 
-One pair (local folder ⇄ Disk folder). Every run (60 s timer, local file events, "sync now"):
+One pair (local folder ⇄ Disk folder). Enabling sync starts a run. A 60 s timer, local events
+(debounced for 1.5 s) and "sync now" trigger further runs.
 
-1. Scan both trees and read the last agreed state from `sync_state` (SQLite). The Disk side is
-   read folder by folder, or, when the whole Disk is synced, mostly from the flat list of files
-   (see below).
-2. For each path decide from _(local, Disk, last state)_: upload, download, conflict, delete on
-   one side, or nothing; the reason is logged at debug level.
-3. Execute: folders first, then files, deletions last. After an upload the Disk size is checked;
-   a damaged copy is removed and reported.
+1. Read the last agreed state from `sync_state` in `sync.db` (SQLite), scan locally and obtain
+   the Disk tree (folder walk, flat list or cached list). Both scans skip names starting with
+   `.` or ending in `.part`.
+2. Compare each path with the saved state. Planned actions and their reasons are logged at
+   `debug`; `trace` adds per-path metadata and unchanged file checks.
+3. Create folders, process files, then delete. After an upload, sync requests metadata. If the
+   size differs and the local file is unchanged, it reports an error and tries to trash the Disk
+   copy. If metadata is unavailable, sync records the local size and an unknown Disk timestamp,
+   adopting the timestamp when Disk later reports the matching size.
+
+The engine lists up to four folders at once. On error it waits for the remaining responses in the
+batch and never plans from a partial tree. Consecutive downloads run in batches of up to three.
+Uploads, conflicts and deletions remain serial. A Trash restore requests a full scan when sync is
+active, respecting the normal gap between runs.
+
+Downloads with the same NFC-normalised, lowercased target path never share a batch.
 
 Runs are kept at least 5 s apart ("sync now" is exempt and starts at once), and a timer tick during
-a run queues nothing. A file the Disk responds with 5xx or 429 is not requested again for 1 min,
-then 2, 4 … up to 30 min (still reported as failed meanwhile). A pause (`stop()`) cancels the run in
-flight: every request and transfer of a run carries one `AbortSignal` (`RemoteStorage` takes it as
-the last argument), so a listing or a transfer stops at once, a half-downloaded `*.part` is removed,
-and the run ends as paused: not recorded as finished, not an error. Pausing during the 5 s gap
+a run queues nothing. An operation that fails with 429 or 5xx (except 507) is held back by path
+for 1 min, then 2, 4 … up to 30 min. Skipped operations still count as failures. A pause (`stop()`)
+signals cancellation via the run's `AbortSignal`. Listings and transfers can be interrupted;
+retry sleeps may still finish. Downloads clean up their partial files on failure. A cancelled run
+is marked paused, not finished or failed. Pausing during the 5 s gap
 cancels the run waiting there, and quitting the app pauses too. A "sync now" click during a run
 queues no repeat.
 
-**Reading the Disk.** The API has no change feed, and a folder listing costs one request per folder.
-When the sync root is `/` (the whole Disk) and the remote supports it (`RemoteStorage.listAllFiles`,
-`GET /v1/disk/resources/files`), only the first run, "sync now", a run after 30 minutes
-(`fullScanMs`) and a run after the Disk refused the flat list (HTTP 400, remembered for the session)
-walk the folders; the others read the flat list: one request per 1000 files, only the fields the
-engine uses (`fields`). The flat list has no folders, so they come from the paths of the files;
-empty ones are remembered from the last full scan, but only as a guess: a flat run never creates a
-folder because of it. Each such folder is asked for by itself (`stat`, at most 25 per run, one
-request each): a 404 means it was deleted on the Disk. A folder deleted locally is listed again
+**Reading the Disk.** A folder walk requests pages of up to 200 entries per folder. If a non-root
+sync folder returns 404, sync creates it and lists it again. Only whole-Disk sync (`/`) can use
+`RemoteStorage.listAllFiles` (`GET /v1/disk/resources/files`). It walks folders on the first run,
+on "sync now", after 30 minutes (`fullScanMs`) and after invalidation. HTTP 400 on the flat list
+switches to a walk immediately and until the engine is reconfigured. Flat runs request only
+sync fields (`fields`) in pages of up to 1000 files until an empty page, unless the cache applies.
+Paths imply folders. Previously known folders absent from these paths are tentative: their presence
+in memory alone cannot trigger creation. Planning checks up to 25 such tracked folders per run
+with `stat`; a 404 indicates deletion on Disk. A folder deleted locally is listed again
 before it can be moved to the Disk trash. An empty folder created on the Disk in
 between is seen at the next full scan. Changes made through the file manager (delete, copy, move,
 new folder, upload, restore from the trash) call `SyncEngine.invalidateRemote()`, so the next run
@@ -83,103 +94,90 @@ through: a file that is only _missing_ from a flat list is deleted locally only 
 responds with 404. Any other failure of the flat list ends the run. A sync folder other than `/`
 always walks its folders.
 
-**Revision.** `GET /v1/disk/` carries a `revision` (today a Unix time in microseconds; the field
-is not in the published reference). A flat run reads it first, one request. If it is the number
-seen just before the last flat list, nothing on the Disk changed since and the list is not read
-again: the run works from the remembered list (the checks above, the timer walk and "sync now" are
-unaffected). The remembered list is dropped, and the next run reads a fresh one, whenever this
-engine writes to the Disk itself (upload, delete, new folder; our own write moves the revision too
-and says nothing about other clients), after a walk, after a change made through the file manager,
-when a file in the list has no md5 yet, and whenever the revision is missing, fails to arrive or is
-not a positive whole number (a warning is logged once). The revision is read before the list, so a
-change made by another client while the list is being read is seen at the next run. It does not
-move when an empty folder is created, so those are still found by the walk only.
+**Revision.** Before fetching the flat list, sync asks `GET /v1/disk/` for the undocumented
+`revision`. A matching cached revision lets sync reuse the list, not skip deletion checks or
+scheduled walks. Reading it before pagination lets the next run detect a revision change during
+pagination. An empty folder need not change the revision, so a walk is still needed to find it.
+A walk, a file manager mutation or a sync write invalidates the cache. A missing, invalid or
+unavailable revision forces a fresh list; sync caches it only with a positive integer revision
+and MD5 for every file.
 
 **Folders.** A folder seen on both sides at a run is recorded in `sync_state`. A recorded folder
 that is missing on one side was deleted there, and the deletion is carried to the other side (the
 Disk trash, or the system trash), but only if nothing is left inside that was
-not deleted too. If the other side holds a file that was not deleted (added meanwhile, changed,
-or hidden), the folder is made again on the side that lost it and the content decides; a local
-folder that still holds hidden files of the user is kept. A folder never seen on both sides is
-new and is created on the other side. A missing folder in the flat list alone never proves deletion.
+not deleted too. New or changed entries in the scan can cause the missing folder to be recreated.
+Before trashing a local folder, sync checks for remaining entries, including hidden ones, ignoring
+only `.DS_Store`, `Thumbs.db` and `desktop.ini`. A new folder is created on the other side.
+Absence from a flat list alone never proves folder deletion.
 
 **Deleting on the Disk.** Sync checks individual files with `stat` and lists each folder of an
 approved subtree without filtering. A mismatch or a change in Disk revision cancels the group.
 Without a revision, nested trees are checked again in reverse order. The API has no conditional
 folder DELETE: changes after the last check can still be included. One request preserves the tree.
-Before sending it, sync removes the exact planned paths from `sync_state` in one SQLite transaction.
+Sync rechecks the local root and confirms the local path is still absent. Before sending DELETE,
+it removes the exact planned paths from `sync_state` in one SQLite transaction.
 If the transaction fails, nothing is sent. After a crash or an unconfirmed request, a surviving or
 restored copy is treated as new and downloaded, not deleted again. This can undo a local deletion.
 
-Safety rules: a file changed on both sides keeps both versions; a file whose size/md5 cannot be
-compared yet waits for the next run; files modified in the last 2 s are deferred; a run whose
-deletions exceed 50 % of the known files (and at least 10) is refused when the Disk listing looks
-emptied. A missing local root or a symlink in its place stops every run regardless of file count.
+**File comparison.** On first seeing a file on both sides, sync compares sizes, then MD5 for
+matching sizes (waiting if Disk has no digest yet). Later runs compare size and modification time
+on each side, allowing 2 ms for local timestamps. Sync defers new or changed local files less than
+2 s old. On conflict, the local version moves to a conflict copy for a later upload and the Disk
+version takes the original name.
+
+**Deletion guard.** Before execution, `guardDeletes` refuses the entire run if the plan contains
+at least 10 `deleteLocal` operations and they exceed half the saved entries (files and folders).
+`deleteRemote` does not count towards this threshold. A missing local root, a non-directory or a
+symlink in its place stops the scan regardless of the count.
 
 ### Why sync is a periodic comparison, not a change journal
 
 Chosen for reliability while the project is young; it is a decision about the current stage,
 not a claim that it is the best design.
 
-- **State is derived, not replayed.** Every run compares three things read afresh: the local
-  tree, the Disk tree and the last agreed state. A missed event, a crash, a network failure, a
-  restart or a changed clock cannot leave the sides permanently different: the next run sees
-  the difference again. An event stream (file-system watcher, Disk change feed) needs a cursor
-  that survives all of these; a lost or stale cursor means silent divergence or data loss.
-- **Each decision is local to one path** and is explained by one log line, so a wrong decision
-  can be reproduced from a log and covered by a test (`tests/main/sync-engine.test.ts`).
-- **The Disk API offers no cheap change feed** for a whole Disk: the nearest things are the
-  list of recently changed files and the flat list. The flat list is the cheapest complete read
-  (1 request per 1000 files) and is what the engine uses; a full folder walk is kept as the
-  reference and runs every 30 minutes.
-- **Deletions are the dangerous part**, and a comparison makes them checkable: a deletion needs
-  the file to be in the last agreed state, gone on one side and unchanged on the other; it is
-  confirmed by an extra request (`stat`) when the list could be incomplete; a run that would
-  delete over half of the known files is refused.
-
-Costs, accepted for now: a change is noticed at the next run, so up to a minute (the 60 s timer;
-local file events shorten it for local changes) plus the length of the run; a folder deleted on the
-Disk that is empty is noticed by its own `stat`, one that held files by the files vanishing from the
-list; a run reads the whole flat list when the Disk reports a change, even if little changed. Moving
-to a change feed with a persistent cursor and file-system events is possible later, behind the same
-plan step, once the comparison has been proven on real data; the comparison would stay as the
-periodic check that repairs a lost cursor.
+- **State is derived, not replayed.** The watcher prompts a comparison; it is not the source of
+  truth. After a missed event or a restart, a later scan can rediscover differences without a
+  persistent event cursor. File decisions are per path; folder deletion also depends on descendants
+  (`tests/main/sync-engine.test.ts`).
+- **The Disk API has no whole-Disk change feed.** A changed revision can mean rereading the entire
+  flat list even for a small edit. A full walk remains the reference for empty folders. The timer
+  is not a latency guarantee: a tick during a long run is skipped.
+- **Deletion requires evidence.** A tracked file must be missing on one side and unchanged on the
+  other. Flat runs recheck local deletion candidates on Disk; remote deletions use the checks above.
+  A future change feed could drive the same planner, with periodic comparison to recover from a
+  lost cursor.
 
 ## Reliability of the API layer
 
 - Every API request has a timeout (30 s, body included). Only reads (GET) are repeated after a
   network failure; a lost response to a write may hide a write that happened. Except for DELETE,
-  429 and 5xx are retried with backoff. The server's `Retry-After` takes precedence (up to 1 min).
+  429 and 5xx are retried with backoff. `Retry-After` (seconds or date) takes priority, up to 1 min.
 - Errors are `YandexApiError` (`api-error.ts`): `status`, the API `error` id and `description`.
   Code branches on `errorStatus()`, never on message text.
 - A 202 is polled only when its link is an operation status link on the API origin
-  (`/v1/disk/operations?id=…` or `/operations/<id>`).
-- Transfers (`transfer.ts`): a limit on connecting, on silence while bytes flow and on the Disk's
-  response after an upload; an upload is repeated after 500/503 or a failed connection with a fresh
-  link; downloads are verified (size, md5, announced length) before they replace anything.
-  Every call takes an `AbortSignal` (pause, quit): nothing is sent after it fires and an upload
-  or download in flight is cut off, not repeated.
-- An upload of 64 MB or more (not an overwrite, whose old size is unknown) first reads the free
+  (`/v1/disk/operations?id=…` or `/v1/disk/operations/<id>`). For DELETE, a 202 without a
+  valid operation link is an error.
+- Transfers (`transfer.ts`) allow 30 s to connect, 60 s without progress and 5 min for a response
+  after sending the upload body. Uploads retry with a fresh link after 500/503
+  or connection failure. Before renaming a download, Diya checks the reported size, MD5 and
+  positive `Content-Length` when available. Cancellation interrupts transfers and prevents retries.
+- Uploads above 50 GiB are rejected locally. A new upload of 64 MiB or more first reads the free
   space (`GET /v1/disk/`) and fails at once with 507 and the numbers if the file cannot fit; if
   the quota cannot be read the upload goes on and the Disk decides. A 507 is not held back by the
   sync engine: the next run tries again.
 
 ## Security model
 
-Sandboxed renderer with context isolation; strict CSP; IPC input validation; the access token only
-to the API host (`cloud-api.yandex.net`), the client secret and refresh token only to the OAuth
-host (`oauth.yandex.ru` / `.com`); HTTPS-only allow-listed external links; session encrypted with
-the OS keystore; a function with a known problem is switched off in `src/shared/features.ts` and
-refused in the main process, not just hidden in the UI.
+The renderer is sandboxed with context isolation and CSP. `security.ts` applies the same URL
+rules to navigation and IPC senders (`isTrustedSender`): `file:` paths ending in
+`/renderer/index.html` or `/renderer/log.html`, or the configured development server origin.
+New windows from page scripts, webviews and permission requests are denied. Packaged builds set
+Electron fuses to disable `runAsNode`, `NODE_OPTIONS` and inspector arguments, load the app only
+from asar and enable embedded asar integrity validation.
 
-Also: every IPC handler checks that the message comes from one of our own pages (`isTrustedSender`:
-the app's `index.html` / `log.html` or the dev server, not any other `file:` address, and the same
-rule guards navigation); the log (`logger.ts`) redacts links and credentials in message texts too
-and is created readable by the user only; all permission requests are denied; the sync folder is
-refused when it is the whole disk, the home folder, a system folder or overlaps the app data
-(`sync-folder.ts`); symbolic links are never followed (upload, sync scan); upload/download links
-must be https; without a real OS keyring (Linux `basic_text`) nothing is stored; packaged builds
-flip the Electron fuses (`runAsNode`, `NODE_OPTIONS`, `--inspect` off, asar-only, asar integrity).
+See [Security policy](../SECURITY.en.md) for credential storage, transfer links, log redaction,
+external links and sync folder restrictions (`sync-folder.ts`). Disabled features are refused in
+the main process, not just hidden in the UI (`src/shared/features.ts`).
 
 ## Tests
 

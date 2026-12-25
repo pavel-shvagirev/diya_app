@@ -6,8 +6,9 @@ registers their own application, see [SIGN_IN.en.md](SIGN_IN.en.md).
 ## Making a release
 
 1. Update `version` in `package.json` (and `package-lock.json`:
-   `npm version X.Y.Z --no-git-tag-version`), and in `CHANGELOG.en.md` / `CHANGELOG.md` rename
-   `[Unreleased]` to `[X.Y.Z] - date` and leave an empty `[Unreleased]` above it.
+   `npm version X.Y.Z --no-git-tag-version`). Rename `[Unreleased]` in `CHANGELOG.en.md` and
+   `[Не выпущено]` in `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD`. Restore the original heading
+   above the new release in each file, leaving that section empty.
 2. On the exact `main` commit run `npm run check` and `npm run e2e` with the isolated test profile.
    Wait for CI (including all three systems and E2E) and CodeQL. Review each security alert and
    record the fix or dismissal rationale in GitHub Security. Open alerts block local approval.
@@ -20,7 +21,8 @@ registers their own application, see [SIGN_IN.en.md](SIGN_IN.en.md).
    alert feeds. Only after review, set the Actions repository variable
    `DIYA_RELEASE_REVIEW` to the printed value after `=`. This is a maintainer approval, not a secret.
    The script only reads GitHub. Do not put a personal token in Actions.
-5. Within 24 hours sign the checked commit's tag: `git tag -s vX.Y.Z -m vX.Y.Z`, then
+5. The tag workflow must verify the review within 24 hours of its creation by the local script.
+   Sign the checked commit's tag: `git tag -s vX.Y.Z -m vX.Y.Z`, then
    `git push origin vX.Y.Z`. GitHub must verify both the tag and commit signatures.
    Use a signing key registered on GitHub. The tag must match
    `package.json`. The workflow rechecks the head of `main`, CI, CodeQL, npm audit and the approved
@@ -47,14 +49,14 @@ in `scripts/build-inputs.json` before packaging. Review upstream releases and SH
 before changing these pins. The Ubuntu runners must provide `rpm` version `6.0.1-1build1`.
 The workflow does not install or upgrade system packages.
 
-Local build for your OS: `npm run dist` (files appear in `release/`). The rpm target needs the
-`rpm` package on Linux; dmg builds only on macOS; Windows installers build on Windows.
+Local build for your OS: `npm run build && npm run dist` (files appear in `release/`).
+Linux rpm builds need the `rpm` package. Build dmg files on macOS and Windows installers on Windows.
 
 ## Signing
 
 - macOS: ad-hoc signature (`mac.identity: "-"`, no certificate); not notarized.
 - Windows: unsigned.
-- CI sets `CSC_IDENTITY_AUTO_DISCOVERY: 'false'`, so no certificate is picked up.
+- Release and Repro set `CSC_IDENTITY_AUTO_DISCOVERY: 'false'` to disable certificate discovery.
 
 Releases do not use publisher certificates. Before publishing, verify every file as described
 [in the README](../README.en.md#verify-the-download). Also check the source commit SHA with
@@ -63,8 +65,10 @@ Releases do not use publisher certificates. Before publishing, verify every file
 ## SBOM
 
 Compare each `*.cdx.json` (CycloneDX 1.6) with extracted installers for that target. On the target
-OS, run `node scripts/sbom.mjs RESOURCES OUTPUT` on the directory containing `app.asar` and compare
-the new file with the attached one. Run `gh attestation verify` on each SBOM as for an installer.
+OS, use a checkout of the release commit with dependencies installed. Run
+`node scripts/sbom.mjs RESOURCES OUTPUT` from the repository root. `RESOURCES` is the directory
+containing `app.asar`; `OUTPUT` must be a new file. Compare it with the attached SBOM.
+Run `gh attestation verify` on each SBOM as for an installer.
 The inventory covers ASAR modules and hashes of JavaScript, SQLite and fonts. Electron and frontend
 libraries are listed as build inputs, not an exhaustive inventory of Chromium components.
 Do not publish on mismatch. To recover from a blocked merge, the owner compares saved branch and
@@ -76,7 +80,8 @@ Run **Repro** manually on a trusted branch. Select one target (default: `linux-x
 Each target builds the same commit twice on one runner, with separate directories and caches.
 The workflow does not publish artifacts or replace the Release checks. It requires network access.
 
-To compare two local release directories from the same platform, run
+For each local build, keep one unpacked app and its installers in `release/`. Generate one
+`*.cdx.json` there as above; `npm run dist` does not generate it. On the same platform, run
 `node scripts/repro.mjs first/release second/release`. The check compares relative paths and
 SHA-256 digests of the resources, including the ASAR, unpacked native files and the SBOM.
 It ignores filesystem timestamps, not signed bytes. Missing or changed payloads fail the check.

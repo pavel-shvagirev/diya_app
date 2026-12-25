@@ -1,7 +1,7 @@
 {
   "name": "diya",
   "private": true,
-  "version": "0.2.8",
+  "version": "0.3.0",
   "type": "module",
   "description": "Unofficial cross-platform desktop client for Yandex Disk: file manager, two-way folder sync, trash",
   "author": {
