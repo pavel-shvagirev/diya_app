@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { selectVisible, useBrowserStore } from '../../src/renderer/store/browserStore.js';
+import { selectVisible, TRASH, useBrowserStore } from '../../src/renderer/store/browserStore.js';
 import { useErrorStore } from '../../src/renderer/store/errorStore.js';
 import { dir, file, installApi, list } from './helpers.js';
 
@@ -78,6 +78,33 @@ describe('browserStore', () => {
               : [dir('x_1')]
         )
       );
+    });
+
+    it('returns to the empty trash root when clearing an open subtree', async () => {
+      await store().openTrash({ path: '/x_1/sub' });
+      api.getTrashList.mockResolvedValue(list([]));
+      await store().emptyTrash();
+      expect(api.getTrashList).toHaveBeenLastCalledWith();
+      expect(store().view).toEqual({ kind: 'trash' });
+      expect(store().entries).toEqual([]);
+      expect(store().tree[TRASH]?.dirs).toEqual([]);
+    });
+
+    it.each(['success', 'failure'])('ignores a late tree %s after emptying trash', async result => {
+      let finish!: () => void;
+      api.getTrashList.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = () =>
+            result === 'success' ? resolve(list([dir('old')])) : reject(new Error('offline'));
+        })
+      );
+      const pending = store().loadTreeNode(TRASH);
+      await store().emptyTrash();
+      const cleared = store().tree[TRASH];
+      finish();
+      await pending;
+      expect(store().tree[TRASH]).toBe(cleared);
+      expect(store().tree[TRASH]?.dirs).toEqual([]);
     });
 
     it('opens a folder of the trash and keeps its path in the view', async () => {

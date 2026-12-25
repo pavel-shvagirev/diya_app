@@ -182,6 +182,12 @@ describe('Trash tree context menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: label }));
   };
 
+  it('does not offer trash actions on a regular Disk folder', () => {
+    render(<FolderTree />);
+    fireEvent.contextMenu(screen.getByText('Docs'));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
   it('uses the toolbar confirmation and respects cancellation from the Disk view', async () => {
     const confirm = vi
       .spyOn(dialogs, 'confirm')
