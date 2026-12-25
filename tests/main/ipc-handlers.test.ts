@@ -206,6 +206,7 @@ describe('IPC handlers', () => {
       e.invalidateRemote.mockClear();
       await call(channel, ...args);
       expect(e.invalidateRemote, channel).toHaveBeenCalledTimes(1);
+      expect(e.invalidateRemote).toHaveBeenCalledWith(channel === CH.TRASH_RESTORE);
     }
     // also when the call fails: the Disk may have changed before the error
     c.deleteFile.mockRejectedValueOnce(new Error('500: boom'));

@@ -239,12 +239,16 @@ app.on('browser-window-created', (_e, win) => {
         !fake.dirs.has('/Sync/other/sub') && fake.trash.size === 1
       );
       await run('window.api.syncNow()');
+      // syncNow only schedules the run. Parallel downloads can finish in any order.
+      const idle = () => run(`window.api.getSyncStatus().then(s => s.phase === 'idle')`);
       await until(
         'sync restored copies',
-        () =>
+        async () =>
           fs.existsSync(local(renamed)) &&
           fs.existsSync(local(nested)) &&
-          fs.existsSync(local('sub/Мои файлы/empty'))
+          fs.existsSync(local('sub/deep.txt')) &&
+          fs.existsSync(local('sub/Мои файлы/empty')) &&
+          (await idle())
       );
       check(
         'restored content syncs back',
@@ -254,12 +258,7 @@ app.on('browser-window-created', (_e, win) => {
       );
       const before = fake.log.length;
       await run('window.api.syncNow()');
-      await until(
-        'repeat scan',
-        async () =>
-          fake.log.length > before &&
-          (await run(`window.api.getSyncStatus().then(s => s.phase === 'idle')`))
-      );
+      await until('repeat scan', async () => fake.log.length > before && (await idle()));
       check(
         'repeat sync preserves both copies and sibling',
         content('other/keep.txt') === 'keep' &&

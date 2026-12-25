@@ -7,6 +7,8 @@ versions: [SemVer](https://semver.org/).
 
 ### Changed
 
+- Active sync requests a scan after a Trash restore instead of waiting for the next poll.
+  Folder listings and file downloads now run in parallel within each stage.
 - Expand Trash folders in the sidebar to browse their contents.
 - Right-click Trash to empty it with confirmation, or a folder inside it for the same actions
   as in the file list.

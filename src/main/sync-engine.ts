@@ -156,6 +156,8 @@ const DEFAULT_FULL_SCAN_MS = 30 * 60_000;
 const MIN_GUARDED_DELETES = 10;
 /** Empty folders asked for by themselves in one flat run. */
 const MAX_DIR_CHECKS = 25;
+const LIST_BATCH = 4;
+const DOWNLOAD_BATCH = 3;
 
 /** Files the OS puts into folders by itself: a folder holding only these counts as empty. */
 const FOLDER_JUNK = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
@@ -272,9 +274,10 @@ export class SyncEngine {
   }
 
   /** The Disk was changed from outside the engine (the file manager): read the whole tree next. */
-  invalidateRemote(): void {
+  invalidateRemote(afterRestore = false): void {
     this.fullNext = true;
     this.flatCache = undefined;
+    if (afterRestore && this.enabled && !this.endPause) void this.syncNow();
   }
 
   /** Point the engine at a pair. Stops any running schedule; does not start it. */
@@ -474,20 +477,26 @@ export class SyncEngine {
     let doneBytes = 0;
     let doneFiles = 0;
 
+    const active = new Map<string, NonNullable<SyncProgress['current']>>();
+    const publish = (current = active.values().next().value ?? null): void => {
+      let bytes = doneBytes;
+      for (const transfer of active.values()) bytes += transfer.done;
+      this.patch({ doneFiles, doneBytes: bytes, current, failures: [...failures], conflicts });
+    };
     const done = (op: Op): void => {
+      active.delete(op.rel);
       if (op.kind !== 'mkdirLocal' && op.kind !== 'mkdirRemote') doneFiles++;
-      this.patch({ doneFiles, doneBytes, current: null, failures: [...failures], conflicts });
+      publish();
     };
 
-    for (const op of ops) {
-      if (signal.aborted) return this.endCancelled();
+    const runOp = async (op: Op): Promise<void> => {
       const hold = this.retryHold(op.rel);
       if (hold > 0) {
         // The Disk is failing on this file: no request until its delay is over.
         failures.push(`${op.rel}: server error, next try in ${Math.ceil(hold / 1000)} s`);
         logger.debug('sync', `${op.rel}: held back, next try in ${Math.ceil(hold / 1000)} s`);
         done(op);
-        continue;
+        return;
       }
       const opStarted = Date.now();
       logger.info('sync', `▶ ${op.kind} ${op.rel}${'size' in op ? ` (${op.size} B)` : ''}`);
@@ -501,16 +510,11 @@ export class SyncEngine {
             op,
             local,
             remote,
-            (done, total) =>
-              this.patch({
-                doneBytes: doneBytes + done,
-                current: {
-                  path: op.rel,
-                  direction: directionOf(op),
-                  done,
-                  total,
-                },
-              }),
+            (done, total) => {
+              const current = { path: op.rel, direction: directionOf(op), done, total };
+              active.set(op.rel, current);
+              publish(current);
+            },
             signal
           );
           doneBytes += bytes;
@@ -519,14 +523,32 @@ export class SyncEngine {
           logger.debug('sync', `✓ ${op.kind} ${op.rel} (${Date.now() - opStarted} ms)`);
         }
       } catch (err) {
-        if (signal.aborted) return this.endCancelled();
+        if (signal.aborted) return;
         const message = describeError(err);
         failures.push(`${op.rel}: ${message}`);
         logger.error('sync', `✗ ${op.kind} ${op.rel}: ${message}`);
         this.noteFailure(op.rel, err);
       }
       done(op);
+    };
+
+    // Only overlap consecutive downloads. Never run a deletion, conflict or upload in parallel.
+    for (let i = 0; i < ops.length;) {
+      if (signal.aborted) return this.endCancelled();
+      const batch = [ops[i++]!];
+      if (batch[0]!.kind === 'download') {
+        const key = (op: Op): string => op.rel.normalize('NFC').toLowerCase();
+        const targets = new Set([key(batch[0]!)]);
+        while (batch.length < DOWNLOAD_BATCH && ops[i]?.kind === 'download') {
+          const next = key(ops[i]!);
+          if (targets.has(next)) break;
+          targets.add(next);
+          batch.push(ops[i++]!);
+        }
+      }
+      await Promise.all(batch.map(runOp));
     }
+    if (signal.aborted) return this.endCancelled();
 
     // Files that were still being written: look again shortly after they settle.
     if (this.deferred && this.enabled && !this.deferTimer) {
@@ -632,10 +654,14 @@ export class SyncEngine {
         });
       }
     }
-    const entries = await this.scanTree(root, signal);
+    // An invalidation during the walk must still force a full scan on the next run.
+    this.fullNext = false;
+    const entries = await this.scanTree(root, signal).catch(err => {
+      this.fullNext = true;
+      throw err;
+    });
     this.lastFullScan = Date.now();
     this.flatCache = undefined;
-    this.fullNext = false;
     this.knownDirs = new Map([...entries].filter(([, e]) => e.isDir));
     this.assumedDirs = new Set();
     return { entries, flat: false };
@@ -722,23 +748,26 @@ export class SyncEngine {
     const out = new Map<string, RemoteEntry>();
     const rootPrefix = root === '/' ? '' : root;
     const queue = [root];
-    // A missing remote root is created; any other listing error aborts the run
-    // (treating a failed listing as "empty" would delete local files).
-    if (root !== '/') {
+    const list = async (dir: string): Promise<RemoteEntry[]> => {
       try {
-        await this.remote.list(root, signal);
+        return await this.remote.list(dir, signal);
       } catch (err) {
-        if (errorStatus(err) !== 404) throw err;
+        if (dir !== root || root === '/' || errorStatus(err) !== 404) throw err;
         await this.remote.mkdir(root, signal);
+        return this.remote.list(root, signal);
       }
-    }
+    };
     while (queue.length) {
       signal.throwIfAborted();
-      const dir = queue.shift() as string;
-      for (const e of await this.remote.list(dir, signal)) {
-        if (isIgnored(e.name)) continue;
-        out.set(e.path.slice(rootPrefix.length + 1), e);
-        if (e.isDir) queue.push(e.path);
+      // Join all outstanding reads on failure. Never plan against a partial tree.
+      const pages = await Promise.allSettled(queue.splice(0, LIST_BATCH).map(list));
+      for (const page of pages) {
+        if (page.status === 'rejected') throw page.reason;
+        for (const e of page.value) {
+          if (isIgnored(e.name)) continue;
+          out.set(e.path.slice(rootPrefix.length + 1), e);
+          if (e.isDir) queue.push(e.path);
+        }
       }
     }
     return out;
@@ -1248,6 +1277,7 @@ export class SyncEngine {
       case 'download': {
         const r = remote.get(op.rel) as RemoteEntry;
         await mkdir(path.dirname(full), { recursive: true });
+        signal.throwIfAborted();
         await this.remote.download(
           rfull,
           full,
