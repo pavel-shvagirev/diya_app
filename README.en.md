@@ -35,29 +35,29 @@ Unofficial desktop client for [Yandex Disk](https://disk.yandex.com/): a compact
 - **File manager:** folder tree, sortable table, breadcrumbs, name filter, drag and drop
   (upload from the OS, move between folders), keyboard control.
 - **Operations:** upload and download files and folders, new folder, rename, copy, move,
-  delete to the Disk trash, browse the Trash tree, restore folders with their contents
-  (also under a new name),
-  delete forever, empty trash. Right-click Trash in the sidebar to empty it or right-click
-  a folder inside it to open, restore or permanently delete it.
+  delete to the Disk trash, browse the Trash tree, restore files and folders (including their
+  contents) under the original or a new name, delete forever, empty trash. Right-click Trash in
+  the sidebar to empty it or a folder inside it to open, restore or permanently delete it.
 - **Sync:** one pair "local folder ⇄ Disk folder", two-way, every 60 s and on local changes. A file
   changed on both sides keeps both versions (`name (conflict copy YYYY-MM-DD HH-mm).ext`;
   "конфликтная копия" in the Russian interface). Deletions on one side move the file or folder to
   the trash of the other side. A run that would delete a suspicious share of local files is refused.
   If the local sync folder is unavailable, restore the original folder or reconnect the drive.
   Do not replace it with an empty folder. Pause/resume from the tray.
-- **Log window** (`Ctrl/Cmd+Shift+L`): API calls, transfers and every sync decision with its
-  reason; categories, verbosity, search. Tokens and signed links are never written to it, but file
-  names and paths are, so read a log before you share it; the `trace` level also records whole
-  Disk responses, so never share a log made at that level.
-- **Second launch:** one copy per user runs at a time (installed and portable/AppImage share the
-  data folder). Starting another brings the running window forward; if it is a different version,
-  a message says that the running one stays and how to switch.
-- **Tray:** closing the window keeps sync running (on macOS the Dock icon goes away with the
-  window; click the tray icon to bring both back); quit with `Ctrl/Cmd+Q` pressed twice. If sync
-  is set up and you are signed in, the app starts in the tray without a window and shows a system
-  notification; otherwise it opens the window.
-- Light/dark theme follows the system. Interface language: English or Russian; it starts with the
-  system language and can be fixed in Settings → Language (applies at once, no restart).
+- **Log window** (`Ctrl/Cmd+Shift+L`): API calls, transfers and sync decisions with reasons;
+  category filters, search and separate display and recording levels. Tokens and signed links
+  are redacted, but file names and paths are not. Read logs before sharing them. Never share
+  `trace` logs: they include Disk response data, even though large responses are truncated.
+- **Second launch:** only one copy runs per data folder. Installed and portable/AppImage builds
+  share the default folder. Starting another copy brings the running window forward. If versions
+  differ, a message explains which version stays open and how to switch.
+- **Tray:** closing the window keeps sync running when the tray is available. On macOS the Dock
+  icon disappears with the last window. Choose **Open** in the tray menu to bring the window back.
+  Press `Ctrl/Cmd+Q` twice within 3 seconds to quit. With a saved session, a configured sync pair
+  (even if paused) and a tray icon, Diya starts in the tray and requests a system notification;
+  otherwise it opens the window.
+- **Settings → Appearance:** theme and language follow the system by default. Choose light or dark
+  mode and English or Russian. Changing the language reloads the interface without restarting Diya.
 - Public links: existing links are shown and can be revoked; creating new ones is disabled.
 
 ## Install
@@ -95,32 +95,34 @@ Keep system protections enabled. After verification:
 
 - macOS (Apple Silicon): open the DMG and drag Diya to Applications.
 - Windows (x64 or arm64): use the installer or the `-portable.exe` build.
-- Linux (Ubuntu 26.04+): open the DEB or RPM in your distribution’s package manager as appropriate.
+- Linux (x64 or arm64, built on Ubuntu 26.04): use DEB for Ubuntu or RPM for RPM-based distributions.
   For AppImage, mark the verified file as executable in its properties and open it.
 
 ## Sign in
 
-Register your own free application at Yandex once and paste its ID and
-secret. Press **Sign in with Yandex**: a code appears in the app window (and is copied); paste it
-on the Yandex page that opens and allow access. A token obtained for your application also works.
+Register your own free application at Yandex once. Enter its ID and secret, press **Save**, then
+**Sign in with Yandex**. Paste the code shown in Diya on the Yandex page that opens and allow
+access. You can also paste an existing token without entering the ID or secret.
 Step by step: [docs/SIGN_IN.en.md](docs/SIGN_IN.en.md).
 
 The session is stored encrypted with the operating-system keystore (Keychain, DPAPI, or the
-libsecret/KWallet keyring on Linux). Without a keystore nothing is saved and sign-in repeats on
-each start.
+libsecret/KWallet keyring on Linux). Without a keystore Diya saves neither the session nor the
+secret, so you need to sign in on each start.
 
 ## Using it
 
-- **Sync:** Settings (`Ctrl/Cmd+,`) → choose a local folder and a Disk folder → _Apply and start_.
-- **Files:** double-click opens a folder or downloads a file; `F2` rename, `Delete` to trash,
-  `Enter` open, `Ctrl/Cmd+A` select all. Right-click for the full menu.
-- **About:** menu → About Diya (Help → About on Windows and Linux): version and the repository link.
+- **Sync:** Settings (`Ctrl/Cmd+,`) → choose an existing, dedicated local folder and a Disk folder
+  → _Apply and start_. The local folder cannot be a drive root, your home folder or its ancestor,
+  or overlap Diya’s data folder. Some system folders are also blocked.
+- **Files:** double-click or `Enter` opens a folder or downloads a file; `F2` renames,
+  `Ctrl/Cmd+A` selects all. `Delete` or `Backspace` asks to move items to Trash, or **delete them
+  permanently** in Trash. Right-click for the full menu.
+- **About:** Diya → About Diya (Help → About Diya on Windows and Linux): version and repository link.
 - **Where data lives:** see [Where the app keeps its data](#where-the-app-keeps-its-data).
 
 ## Launch at login
 
-The app has no built-in option; add it to the system's startup list. With sync set up it starts
-in the tray (a notification says so); closing the window keeps sync running from the tray.
+Diya has no built-in startup option. Add it to the system's startup list. The same tray rules apply.
 
 - **macOS:** System Settings → General → Login Items & Extensions → **+** under "Open at Login" →
   choose `Diya` in Applications.
@@ -141,31 +143,32 @@ To remove: delete the entry (Login Items list, the shortcut, the `.desktop` file
 
 ## Build from source
 
-Use Node.js 22.24.0 (`.nvmrc`) and npm 10.9.9 to match CI.
+Use Node.js 22.24.0 (`.nvmrc`) and npm 10.9.9 to match CI. Before `npm start`, set
+`YADISK_USER_DATA` to a separate test directory and use a dedicated test sync folder.
+Otherwise Diya uses the installed app’s profile.
 
 ```sh
 node scripts/check-dependencies.mjs
 npm ci --ignore-scripts --no-audit --no-fund
-npm audit signatures
+node scripts/audit-signatures.mjs  # npm audit signatures and provenance checks (as in CI)
 npm run prepare
 npm run native:rebuild:node
+npm run check      # lint (code, Markdown, YAML) + typecheck + format + tests with coverage
 npm start          # build and run
-npm run check      # lint (code, Markdown, YAML) + typecheck + format + tests
 npm run e2e        # the real app against an in-memory Disk (needs a display)
+npm run build && npm run native:rebuild:electron
 npm run dist       # installers for the current OS into release/
 ```
 
-`YADISK_USER_DATA=<dir>` moves the app data folder (useful for a separate test profile).
-
-Sign-in needs your own application's ID: `YADISK_CLIENT_ID=<id> npm start`, or type it on the
-sign-in screen ([docs/SIGN_IN.en.md](docs/SIGN_IN.en.md)). Release process:
+For device sign-in, enter your application ID and secret on the sign-in screen or set
+`YADISK_CLIENT_ID` and `YADISK_CLIENT_SECRET` ([docs/SIGN_IN.en.md](docs/SIGN_IN.en.md)). Release process:
 [docs/RELEASING.en.md](docs/RELEASING.en.md). Architecture:
 [docs/ARCHITECTURE.en.md](docs/ARCHITECTURE.en.md). Contributing:
 [CONTRIBUTING.en.md](CONTRIBUTING.en.md) (AI assistants: [AGENTS.md](AGENTS.md)).
 
 ## Where the app keeps its data
 
-Everything is in the app data folder; nothing is stored in the registry or elsewhere.
+Default app data folders:
 
 | OS      | Folder                               |
 | ------- | ------------------------------------ |
@@ -173,19 +176,20 @@ Everything is in the app data folder; nothing is stored in the registry or elsew
 | Windows | `%APPDATA%\diya`                     |
 | Linux   | `~/.config/diya`                     |
 
-| File                | What it is and why it exists                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `token.bin`         | Your Yandex access and refresh tokens, encrypted with the OS keystore (Keychain, DPAPI, GNOME Keyring/KWallet). If no keystore is available the token is not saved.                                                                                                                                                                                                                                                                           |
-| `client-secret.bin` | The client secret of your Yandex application, encrypted with the OS keystore (not saved at all if there is no keystore). Only sent to Yandex when signing in.                                                                                                                                                                                                                                                                                 |
-| `settings.json`     | The OAuth application ID you typed in, if any, the interface language you fixed, and a random device ID that Yandex requires for the sign-in. No passwords, no tokens.                                                                                                                                                                                                                                                                        |
-| `sync.db`           | SQLite database: the sync pair (local folder ⇄ Disk folder) and what each file looked like after the last sync. Without it the next run cannot tell a deletion from a new file, so it is rebuilt cautiously, never by deleting.                                                                                                                                                                                                               |
-| `logs/`             | `diya.log` (over 5 MB it moves to `diya.log.1`, one older copy is kept): API calls, transfers and sync decisions, recorded at `debug` level by default (the level chosen in the log window is not saved between runs). Tokens and signed links are redacted, file names and paths are not: read it before you pass it on. Recording at `trace` adds whole Disk responses: never pass such a file on. Shown in the log window; safe to delete. |
+| File                | What it is and why it exists                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `token.bin`         | Your Yandex access and refresh tokens, encrypted with the OS keystore (Keychain, DPAPI, GNOME Keyring/KWallet). If no keystore is available the token is not saved.                                                                                                                                                                                                                                  |
+| `client-secret.bin` | The client secret of your Yandex application, encrypted with the OS keystore (not saved without one). Sent only to Yandex OAuth to obtain or refresh tokens.                                                                                                                                                                                                                                         |
+| `settings.json`     | The OAuth application ID you typed in, if any, the interface language you fixed, and a random device ID that Yandex requires for the sign-in. No passwords, no tokens.                                                                                                                                                                                                                               |
+| `sync.db`           | SQLite database: the sync pair and the last known state of each synced item. If the database is lost, you must configure the pair again. Without the previous state, Diya cannot distinguish a deletion from a new file.                                                                                                                                                                             |
+| `logs/`             | `diya.log` records API calls, transfers and sync decisions. At 5 MiB it rotates to `diya.log.1` (one backup). Recording resets to `debug` on startup. File names and paths are visible even with tokens and signed links redacted. Review before sharing; never share `trace` logs with Disk response data. Clearing the log window does not delete the file. You can delete it after quitting Diya. |
 
-Theme choice is kept in the app's browser storage inside the same folder. The sync folder you
-chose holds your files; the app adds nothing to it except conflict copies.
+Theme choice is kept in the app's browser storage inside the same folder. The sync folder holds
+your files, including conflict copies. Downloads use temporary `.part` files.
 
-**Sign out** in Settings deletes `token.bin`. To remove the app's local data, quit Diya and delete
-its app data folder. Do not delete the sync folder: it contains your files.
+**Sign out** in Settings deletes `token.bin` but keeps the application ID, secret and sync pair.
+An enabled pair resumes on sign-in. Pause sync before switching accounts. To remove the app's
+local data, quit Diya and delete its data folder. Do not delete the sync folder: it contains your files.
 
 To revoke the app's access on Yandex's side, remove it from the applications with
 access to your account in your Yandex ID security settings.
@@ -204,19 +208,23 @@ is not covered by the MIT license ([assets/brand/NOTICE.md](assets/brand/NOTICE.
 
 - Sign-in uses standard Yandex OAuth in the system browser; the app never sees the Yandex
   password. Tokens stay on the device and are sent only to Yandex.
-- At most 20 requests per second (the API terms allow 40); only your own files, at your request.
+- Diya schedules Disk API requests at least 50 ms apart (20 per second; the API terms allow 40).
+  Enabled sync runs automatically in the background.
 - No servers, accounts, analytics or telemetry.
 - No Yandex application ID, secret or token ships with the app: each user registers their own
   application at [oauth.yandex.com](https://oauth.yandex.com/) and is its owner under the API
-  terms ([docs/SIGN_IN.en.md](docs/SIGN_IN.en.md)). The application secret stays on the computer,
-  encrypted.
+  terms ([docs/SIGN_IN.en.md](docs/SIGN_IN.en.md)).
 - The Disk's terms of use apply to the account: <https://yandex.ru/legal/disk_termsofuse/>.
 
 ## Limitations
 
 - One sync pair.
-- The Disk has no change feed, so Disk-side changes are picked up by polling: within about a
-  minute, and the whole folder tree is re-read every 30 minutes. Local changes are noticed at once.
+- Sync skips local symbolic links and names starting with `.` or ending in `.part` on either side.
+- Diya polls Disk every 60 seconds when idle. For a subfolder it reads the tree on each run.
+  For the whole Disk it normally uses a file list between full scans, reusing it if the Disk
+  revision is unchanged. New empty folders may have to wait for the next full scan (normally
+  every 30 minutes). To check sooner, choose **Sync now** in Settings. Local changes trigger
+  a check after a short delay; Diya waits for recently written files to settle.
 - No automatic updates: the app never looks for a new version. Download it from
   [Releases](https://github.com/pavel-shvagirev/diya_app/releases) and install it over the old one
   (settings and sync state are kept).

@@ -2,7 +2,7 @@
  * Yandex.Disk REST API client.
  *
  * All HTTP requests go to the main process — no CORS issues, tokens stay secure.
- * Response shapes follow https://yandex.com/dev/disk-api/doc/en/reference/ :
+ * Response shapes follow https://yandex.ru/dev/yandex-360/disk/rest/en/reference/response-objects :
  * folder listings come back as `_embedded.items`, paths look like `disk:/a/b`
  * (or `trash:/x_123`), and long operations respond with 202 with an operation link.
  *
@@ -468,8 +468,8 @@ export class YandexDiskClient {
 
   /**
    * GET /v1/disk/resources/files — every file on the Disk in one flat list, whatever the folder
-   * (https://yandex.com/dev/disk-api/doc/en/reference/all-files). The response carries no `total`, so
-   * pages are read until an empty one.
+   * (https://yandex.ru/dev/yandex-360/disk/rest/en/reference/all-files). The response has no
+   * `total`, so pages are read until an empty one.
    */
   async listAllFiles(signal?: AbortSignal): Promise<FileMetadata[]> {
     const items: FileMetadata[] = [];

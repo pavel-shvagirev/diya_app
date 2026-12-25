@@ -3,7 +3,7 @@
  * the UI already shows; callers branch on `status` / `errorId`, never on message text.
  *
  * `error` and `description` are the fields of the official error object
- * (https://yandex.com/dev/disk-api/doc/en/reference/response-objects#error).
+ * (https://yandex.ru/dev/yandex-360/disk/rest/en/reference/response-objects#error).
  *
  * @module api-error
  */

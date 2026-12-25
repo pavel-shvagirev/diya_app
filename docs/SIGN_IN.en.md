@@ -8,7 +8,7 @@ with your own Disk, and you are the owner of the application under the
 ## 1. Create the application
 
 Official guides: [register an app](https://yandex.com/dev/id/doc/en/register-api) and
-[access to the Disk API](https://yandex.com/dev/disk-api/doc/en/concepts/quickstart#oauth).
+[access to the Disk API](https://yandex.ru/dev/yandex-360/disk/rest/en/concepts/quickstart#oauth).
 
 1. Open <https://oauth.yandex.com/client/new/> (<https://oauth.yandex.ru/client/new/> in the Russian
    interface) and sign in with the account whose Disk you want to use.
@@ -17,36 +17,38 @@ Official guides: [register an app](https://yandex.com/dev/id/doc/en/register-api
 3. Permissions (Yandex Disk REST API): `cloud_api:disk.read`, `cloud_api:disk.write`,
    `cloud_api:disk.info`. (`cloud_api:disk.app_folder` is not needed.)
 4. Create the app. Yandex shows two values: the **ID** (`ClientID`) and the **password**
-   (`Client secret`). Copy both. The device flow needs both values to issue a token; the token route
-   below needs neither in the app.
+   (`Client secret`). You need both for device sign-in. Keep the secret private.
 
 The sign-in screen has an **Open app creation** button and the same steps.
 
 ## 2. Sign in
 
-Paste the ID and the secret into **Client ID** and **Client secret** and press **Save**. The secret
-is stored encrypted with the OS keystore in `client-secret.bin` (without a keystore it is kept for
-the session only), is never shown again and is sent only to Yandex. Then either:
+Choose one method under **Setup and token sign-in**:
 
-- **Sign in with Yandex** — the app shows a code (and copies it), opens the Yandex page
-  "Device authorization"; paste the code there and allow access. This is Yandex's _device flow_
-  ([description](https://yandex.com/dev/id/doc/en/codes/screen-code-oauth)).
-  "invalid_client" means the ID and the secret do not belong to the same application.
-- **Token** — press **Open the token page**, allow access, copy the token from the address of the
-  page that opens (after `access_token=` up to `&`) and paste it into the token field; pasting the
-  whole address also works. This is Yandex's
-  [manual token](https://yandex.com/dev/id/doc/en/tokens/debug-token) and always works for an
-  application of the type above.
+- **Sign in with Yandex** — enter **Client ID** and **Client secret**, then press **Save**.
+  Press **Sign in with Yandex**. Diya displays a code and tries to copy it to the clipboard.
+  Paste it on the Yandex page that opens and allow access before the countdown ends.
+  If needed, use **Copy code** or **Open the page again**. For `invalid_client`, check that
+  both values are correct and belong to the same application.
+  See [Yandex device flow](https://yandex.com/dev/id/doc/en/codes/screen-code-oauth).
+- **Token sign-in** — if you already have a [manual token](https://yandex.com/dev/id/doc/en/tokens/debug-token),
+  you can paste it without entering either value. To obtain one from Diya, save just the
+  **Client ID** to enable **Open the token page**. Click it and allow access. Paste the token
+  (after `access_token=` up to `&`) or the entire resulting URL into Diya and press
+  **Sign in with token**. Keep both the token and the URL private.
 
-A manually obtained token has a fixed lifetime (`expires_in` on that page) and no refresh token;
-after it expires the app asks to sign in again.
+Diya uses the OS keystore to encrypt the session (`token.bin`) and the application secret
+(`client-secret.bin`). Without a keystore both stay in memory only. Diya sends the secret only
+to Yandex OAuth to obtain or refresh tokens. A pasted token cannot be refreshed automatically;
+when it expires (`expires_in`), sign in again.
 
 ## Revoking and removing
 
 - Revoke the app's access in your Yandex ID settings (applications with access to your account),
   or delete the application at <https://oauth.yandex.com/>.
-- **Sign out** in Diya's settings deletes the stored token. See
-  [where the data lives](../README.en.md#where-the-app-keeps-its-data).
+- **Sign out** in Settings removes the saved token, not the application ID or secret.
+  To remove those too, open **Setup and token sign-in** on the sign-in screen and press
+  **Reset**. See [where the data lives](../README.en.md#where-the-app-keeps-its-data).
 
 ## For developers
 

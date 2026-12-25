@@ -6,20 +6,22 @@
 
 ```sh
 node scripts/check-dependencies.mjs
+node --test scripts/check-dependencies.test.mjs
 npm ci --ignore-scripts --no-audit --no-fund
 npm audit signatures
+node scripts/build-inputs.mjs
 npm run prepare
 npm run native:rebuild:node
-npm start            # build + run the app
-npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests
+npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests with coverage
+npm start            # build + run with YADISK_USER_DATA set to a temporary directory
 npm run e2e          # the real app against an in-memory Disk (needs a display)
 ```
 
-If a fetch fails or npm cannot find a signing key, CI repeats the full check with a fresh
+For transient fetch errors or a missing signing key, CI retries the signature audit with a fresh
 cache after 20 and 40 seconds. The build stops if the third attempt fails.
 On retries, `scripts/attestations/` supplies the original public npm responses for three
 exact versions. The source is `https://registry.npmjs.org/-/npm/v1/attestations/<name>@<version>`.
-Check the pinned SHA-256 before caching. npm still verifies the signatures and attestations.
+The script checks the pinned SHA-256 before caching. npm still verifies signatures and attestations.
 Never reuse these files for other versions. Remove obsolete files and pins together.
 Invalid or missing required signatures stop the build without a retry.
 
@@ -37,7 +39,7 @@ This does not isolate code executed later by builds and tests.
 
 PRs also run checks from the base branch. Review new install script approvals separately.
 Pin direct dependencies exactly. CI and release builds block high and critical findings across
-all dependencies. Before installation run `node --test scripts/check-dependencies.test.mjs`.
+all dependencies.
 After installation run `node --test scripts/tar-compat.test.mjs scripts/minimatch-compat.test.mjs`.
 Review tar, plist, semver, node-gyp and minimatch overrides when updating builders. Run `npm ls --all`
 to detect stale nested versions and test packaging on every platform. The TypeScript parser declares
@@ -54,8 +56,9 @@ Run `node --test scripts/electron-inputs.test.mjs` after installation. On Electr
 compare each archive SHA-256 from the release with `electron/checksums.json` before updating
 `build.electronDownload.checksums`. Never disable verification.
 
-`npm test` rebuilds `better-sqlite3` for Node, `npm start` rebuilds it for Electron;
-if a native-module error appears after switching, run `npm run native:rebuild:node` or
+`npm test` rebuilds `better-sqlite3` for Node; `npm start` and `npm run e2e` rebuild it for
+Electron. `npm run check` runs `test:coverage` without `pretest`. After running Electron, run
+`npm run native:rebuild:node` before `npm run check`. To rebuild for Electron manually, run
 `npm run native:rebuild:electron`.
 
 ## Dependency changes
@@ -76,9 +79,10 @@ changing the allowlist. Archive the explanation in the PR, not in an exception t
 - Small, focused pull requests; one logical change per commit (`feat:`, `fix:`, `docs:`, …).
 - Behaviour changes come with a test; a bug fix starts with a failing test that reproduces it.
 - Do not mock a response shape you invented: take it from the official Yandex Disk docs
-  (<https://yandex.com/dev/disk-api/doc/en/>) and cite the page in the test.
+  (<https://yandex.ru/dev/yandex-360/disk/rest/en/>) and cite the page in the test.
 - UI: follow [docs/DESIGN.md](docs/DESIGN.md) (tokens only, no hard-coded colours, a hint on
-  every action button). Every user-visible string goes into both languages (`strings.ts`).
+  every action button). Add user-visible strings in both languages (`strings.ts` for the renderer,
+  `menu-strings.ts` for the main process).
 - Anything with a security impact needs a note in the PR; a function with a known problem is
   switched off through `src/shared/features.ts`, enforced in the main process.
 - Update `CHANGELOG.en.md` and `CHANGELOG.md` for user-visible changes; keep every Russian/English

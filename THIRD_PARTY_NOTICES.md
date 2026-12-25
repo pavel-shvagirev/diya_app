@@ -26,6 +26,7 @@ list those components. The application also uses better-sqlite3, node-addon-api,
 readdirp and undici (including Fetch and Milo).
 
 Find the license texts in `resources/notices` (`Contents/Resources/notices` in the macOS app).
-This folder includes the full font license (`JetBrainsMono-OFL.txt`) and the Yandex trademark
-notice (`Yandex.md`). Electron and Chromium notices are next to the folder or in the application
-root, depending on platform (`LICENSE.electron.txt` and `LICENSES.chromium.html`).
+This folder includes Diya’s MIT license (`Diya.txt`), the full font license (`JetBrainsMono-OFL.txt`)
+and the Yandex trademark notice (`Yandex.md`). Electron and Chromium notices (`LICENSE.electron.txt`
+and `LICENSES.chromium.html`) are in `Contents/Resources` on macOS and in the application root on
+Windows and Linux.

@@ -5,8 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Do **not** report security problems here, see [SECURITY.en.md](../blob/main/SECURITY.en.md).
-        Уязвимости сюда не пишите, см. [SECURITY.md](../blob/main/SECURITY.md).
+        Do **not** report security problems here, see
+        [SECURITY.en.md](https://github.com/pavel-shvagirev/diya_app/blob/main/SECURITY.en.md).
+        Уязвимости сюда не пишите, см.
+        [SECURITY.md](https://github.com/pavel-shvagirev/diya_app/blob/main/SECURITY.md).
   - type: textarea
     id: what
     attributes:
@@ -23,7 +25,10 @@ body:
     id: version
     attributes:
       label: Diya version / Версия Diya
-      description: Menu → About / Меню → О программе
+      description: |
+        macOS: Diya → About Diya / Diya → О программе Diya
+
+        Windows, Linux: Help → About Diya / Справка → О программе Diya
       placeholder: '0.2.8'
     validations:
       required: true
