@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  audit,
   checkProvenance,
   verify,
   verifyBundle,
@@ -30,6 +31,53 @@ test('require provenance after upgrades, including scoped packages and nested co
 
 const success = { status: 0, stdout: JSON.stringify({ invalid: [], missing: [] }) };
 const fetchError = { status: 1, stdout: JSON.stringify({ error: { code: 'FETCH_ERROR' } }) };
+
+test('finish TUF verification in each audit cache before npm starts parallel checks', async t => {
+  const ready = [];
+  t.mock.method(npmModule('@sigstore/tuf'), 'getTrustedRoot', async options => {
+    await Promise.resolve();
+    ready.push(options);
+  });
+  const caches = new Set();
+  const run = (command, args, { env }) => {
+    assert.equal(command, 'npm');
+    assert.deepEqual(args.slice(0, 2), ['audit', 'signatures']);
+    const cache = env.npm_config_cache;
+    assert.deepEqual(ready.shift(), { cachePath: join(cache, '_tuf') });
+    caches.add(cache);
+    return fetchError;
+  };
+  for (const attempt of [0, 1, 2]) await audit(attempt, run);
+  assert.equal(caches.size, 3);
+});
+
+test('a failed TUF refresh stops before npm and does not print the response', async t => {
+  t.mock.method(npmModule('@sigstore/tuf'), 'getTrustedRoot', async () => {
+    throw new Error('private response');
+  });
+  await assert.rejects(
+    verify(n => audit(n, assert.fail), assert.fail),
+    {
+      message: 'Sigstore trusted root verification failed',
+    }
+  );
+});
+
+test('report truncated JSON without retrying an invalid attestation', async () => {
+  const invalid = [
+    {
+      name: 'example',
+      version: '1.2.3',
+      code: 'EATTESTATIONVERIFY',
+      predicateType: 'https://github.com/npm/attestation/tree/main/specs/publish/v0.1',
+      message: 'example@1.2.3 failed to verify attestation: Unexpected end of JSON input',
+    },
+  ];
+  await assert.rejects(
+    verify(() => ({ status: 1, stdout: JSON.stringify({ invalid, missing: [] }) }), assert.fail),
+    /EATTESTATIONVERIFY \(publish\) \[incomplete JSON\]$/
+  );
+});
 
 test('retry the full signature audit after a registry fetch error', async () => {
   const responses = [fetchError, success];

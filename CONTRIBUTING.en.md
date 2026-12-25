@@ -8,7 +8,7 @@
 node scripts/check-dependencies.mjs
 node --test scripts/check-dependencies.test.mjs
 npm ci --ignore-scripts --no-audit --no-fund
-npm audit signatures
+node scripts/audit-signatures.mjs
 node scripts/build-inputs.mjs
 npm run prepare
 npm run native:rebuild:node
@@ -16,6 +16,10 @@ npm run check        # lint (code, Markdown, YAML) + typecheck + format + tests 
 npm start            # build + run with YADISK_USER_DATA set to a temporary directory
 npm run e2e          # the real app against an in-memory Disk (needs a display)
 ```
+
+Before each attempt, the script verifies the Sigstore trusted root with npm's bundled TUF client.
+This prevents parallel npm checks from updating the same file at once. Cache preparation errors
+stop the build. Do not replace the script with a direct call to `npm audit signatures`.
 
 For transient fetch errors or a missing signing key, CI retries the signature audit with a fresh
 cache after 20 and 40 seconds. The build stops if the third attempt fails.

@@ -8,7 +8,7 @@
 node scripts/check-dependencies.mjs
 node --test scripts/check-dependencies.test.mjs
 npm ci --ignore-scripts --no-audit --no-fund
-npm audit signatures
+node scripts/audit-signatures.mjs
 node scripts/build-inputs.mjs
 npm run prepare
 npm run native:rebuild:node
@@ -16,6 +16,10 @@ npm run check        # линтер (код, Markdown, YAML) + типы + фор
 npm start            # собрать и запустить, предварительно задав временную папку в YADISK_USER_DATA
 npm run e2e          # настоящее приложение против Диска в памяти (нужен дисплей)
 ```
+
+Перед каждой попыткой скрипт проверяет корень доверия Sigstore через TUF-клиент из npm.
+Так параллельные проверки npm не обновляют один и тот же файл одновременно. Ошибка подготовки
+кеша останавливает сборку. Не заменяйте скрипт прямым вызовом `npm audit signatures`.
 
 При временной ошибке загрузки или отсутствии ключа подписи CI повторяет проверку подписей
 с новым кешем через 20 и 40 секунд. Если третья попытка не удалась, сборка останавливается.
