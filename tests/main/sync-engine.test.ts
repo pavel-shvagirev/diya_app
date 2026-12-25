@@ -206,23 +206,31 @@ describe('SyncEngine', () => {
       maxDownloads = 0;
     const list = remote.list.bind(remote);
     const download = remote.download.bind(remote);
-    const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+    const gates: Array<() => void> = [];
+    let released = false;
     remote.list = async (...args) => {
       maxLists = Math.max(maxLists, ++listing);
-      await tick();
+      await new Promise<void>(resolve => setImmediate(resolve));
       listing--;
       return list(...args);
     };
     remote.download = async (...args) => {
       maxDownloads = Math.max(maxDownloads, ++downloading);
       args[2](1, 2);
-      await tick();
+      if (!released) await new Promise<void>(resolve => gates.push(resolve));
       downloading--;
       return download(...args);
     };
     const totals: number[] = [];
     engine.onProgress(p => totals.push(p.doneBytes));
-    await engine.syncNow();
+    const syncRun = engine.syncNow();
+    await new Promise<void>(resolve => {
+      const wait = () => (downloading >= 3 ? resolve() : setTimeout(wait, 5));
+      wait();
+    });
+    released = true;
+    gates.splice(0).forEach(release => release());
+    await syncRun;
     expect(remote.listCalls.filter(d => d === '/Sync')).toHaveLength(1);
     expect(maxLists).toBe(4);
     expect(maxDownloads).toBeGreaterThan(1);
