@@ -4,7 +4,7 @@
 const crypto = require('crypto');
 const dirs = new Set(['/', '/Documents', '/Documents/Reports', '/Photos', '/Music', '/Sync']);
 const files = new Map(); // path -> {data:Buffer, modified}
-const trash = new Map(); // id -> {name, data|null, type}
+const trash = new Map(); // trash-relative path -> {orig, type, data?}
 let clock = 1;
 const stamp = () => new Date(Date.UTC(2026, 9, 1, 12, 0, clock++)).toISOString();
 const put = (p, text) => files.set(p, { data: Buffer.from(text), modified: stamp() });
@@ -16,6 +16,15 @@ put('/Photos/b.png', 'png22');
 put('/Sync/from-cloud.txt', 'cloud file');
 put('/Sync/sub/deep.txt', 'deep');
 dirs.add('/Sync/sub');
+dirs.add('/Sync/sub/Мои файлы');
+dirs.add('/Sync/sub/Мои файлы/empty');
+put('/Sync/sub/Мои файлы/лист 1.txt', 'nested');
+dirs.add('/Sync/other');
+dirs.add('/Sync/other/sub');
+put('/Sync/other/sub/second.txt', 'second');
+put('/Sync/other/keep.txt', 'keep');
+put('/Sync/other/delete.txt', 'delete');
+let lastDeletion = 0;
 
 const norm = p =>
   '/' +
@@ -104,14 +113,17 @@ globalThis.fetch = async (input, init = {}) => {
     return J(201, { href: 'x' });
   }
   if (route === '/resources' && method === 'DELETE') {
-    const id = Math.random().toString(36).slice(2, 8);
-    if (files.has(p)) {
-      trash.set(name(p) + '_' + id, { type: 'file', data: files.get(p).data, orig: p });
-      files.delete(p);
-    } else if (dirs.has(p)) {
-      trash.set(name(p) + '_' + id, { type: 'dir', orig: p });
-      for (const k of [...files.keys()]) if (k.startsWith(p + '/')) files.delete(k);
-      for (const k of [...dirs]) if (k === p || k.startsWith(p + '/')) dirs.delete(k);
+    lastDeletion = Math.max(lastDeletion + 1, Date.now());
+    const root = `/${name(p)}_${lastDeletion}`;
+    for (const k of [...dirs, ...files.keys()]) {
+      if (k !== p && !k.startsWith(p + '/')) continue;
+      trash.set(root + k.slice(p.length), {
+        type: dirs.has(k) ? 'dir' : 'file',
+        orig: k,
+        data: files.get(k)?.data,
+      });
+      files.delete(k);
+      dirs.delete(k);
     }
     return J(204);
   }
@@ -139,25 +151,33 @@ globalThis.fetch = async (input, init = {}) => {
     return J(200, { href: 'x' });
   }
   if (route === '/trash/resources' && method === 'GET') {
-    const items = [...trash].map(([id, v]) => ({
-      type: v.type,
-      name: id.replace(/_[^_]+$/, ''),
-      path: 'trash:/' + id,
-      size: v.data?.length,
-    }));
+    const items = [...trash]
+      .filter(([id]) => parent(id) === p)
+      .map(([id, v]) => ({
+        type: v.type,
+        name: name(v.orig),
+        path: 'trash:' + id,
+        size: v.data?.length,
+      }));
     return J(200, { _embedded: { items, total: items.length } });
   }
   if (route === '/trash/resources' && method === 'DELETE') {
-    if (q('path')) trash.delete(norm(q('path')).slice(1));
-    else trash.clear();
+    for (const id of trash.keys())
+      if (!q('path') || id === p || id.startsWith(p + '/')) trash.delete(id);
     return J(204);
   }
   if (route === '/trash/resources/restore') {
-    const id = norm(q('path')).slice(1);
-    const v = trash.get(id);
-    if (v.type === 'file') files.set(v.orig, { data: v.data, modified: stamp() });
-    else dirs.add(v.orig);
-    trash.delete(id);
+    if (!trash.has(p)) return J(404, { message: 'not found' });
+    const orig = trash.get(p).orig;
+    const dest = q('name') ? norm(`${parent(orig)}/${q('name')}`) : orig;
+    if (files.has(dest) || dirs.has(dest)) return J(409, { message: 'exists' });
+    for (const [id, v] of trash) {
+      if (id !== p && !id.startsWith(p + '/')) continue;
+      const restored = dest + id.slice(p.length);
+      if (v.type === 'file') files.set(restored, { data: v.data, modified: stamp() });
+      else dirs.add(restored);
+      trash.delete(id);
+    }
     return J(201, { href: 'x' });
   }
   return J(404, { message: 'fake: no route ' + method + ' ' + route });

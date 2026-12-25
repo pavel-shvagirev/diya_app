@@ -42,7 +42,8 @@ framework, no JS theming engine.
   settings. Buttons are icon-only; the exception is "Empty trash", which also carries a text label
   because it is destructive.
 - **Left: folder tree** (lazy, keyboard-navigable, drop target for moving items; the synced
-  folder carries a badge; Trash is the last node). Width is draggable.
+  folder carries a badge; Trash is a separate expandable root and never a drop target).
+  Width is draggable.
 - **Right: table** (Name, Modified, Size, Type; sortable; folders first; multi-select with
   click / Ctrl / Shift; context menu; double-click opens a folder or downloads a file; OS files
   can be dropped to upload; rows can be dragged onto tree folders).

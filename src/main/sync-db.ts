@@ -299,6 +299,13 @@ export class SyncDB {
       .run(pairId, relPath);
   }
 
+  /** Forget exactly the approved paths together, without matching similarly named siblings. */
+  forgetRemoteDelete(pairId: string, paths: readonly string[]): void {
+    this.db.transaction(() => {
+      for (const rel of paths) this.removeSyncState(pairId, rel);
+    })();
+  }
+
   clearSyncState(pairId: string): void {
     this.db.prepare('DELETE FROM sync_state WHERE pair_id = ?').run(pairId);
   }

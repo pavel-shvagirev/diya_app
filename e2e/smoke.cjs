@@ -37,6 +37,13 @@ app.on('browser-window-created', (_e, win) => {
   if (mainWindowSeen) return; // only the main window is driven
   mainWindowSeen = true;
   const run = code => win.webContents.executeJavaScript(code);
+  const until = async (label, ready) => {
+    const end = Date.now() + 15000;
+    while (!(await ready())) {
+      if (Date.now() > end) throw new Error(`Timeout: ${label}`);
+      await sleep(100);
+    }
+  };
   const shot = async name => {
     if (shots)
       fs.writeFileSync(
@@ -142,6 +149,135 @@ app.on('browser-window-created', (_e, win) => {
       check(
         'sync leaves no conflict copies',
         !fs.readdirSync(syncDir).some(n => /conflict copy|конфликтная/.test(n))
+      );
+      const nested = 'sub/Мои файлы/лист 1.txt';
+      const local = rel => path.join(syncDir, rel);
+      const content = rel => fs.readFileSync(local(rel), 'utf8');
+      const trashId = orig => [...fake.trash].find(([, v]) => v.orig === orig)?.[0];
+      const openTrash = async count => {
+        await run(`$.text('.tree .tree-item', 'Trash').click(); true`);
+        await until('trash root', () =>
+          run(`$.rows().length === ${count} && $.rows().includes('delete.txt')`)
+        );
+      };
+      const selectTrash = async id => {
+        await run(
+          `$.qa('tbody tr.row').find(r => r.dataset.path === ${JSON.stringify(id)}).click(); true`
+        );
+        await until('single selection', () =>
+          run(`!$.text('.toolbar .btn', 'Restore as').disabled`)
+        );
+      };
+      check(
+        'nested files and empty folder downloaded',
+        content(nested) === 'nested' && fs.statSync(local('sub/Мои файлы/empty')).isDirectory()
+      );
+      fs.rmSync(local('sub'), { recursive: true });
+      fs.rmSync(local('other/sub'), { recursive: true });
+      fs.unlinkSync(local('other/delete.txt'));
+      await run('window.api.syncNow()');
+      await until(
+        'three deletions',
+        () =>
+          trashId('/Sync/sub') && trashId('/Sync/other/sub') && trashId('/Sync/other/delete.txt')
+      );
+      await openTrash(3);
+      const first = trashId('/Sync/sub');
+      const second = trashId('/Sync/other/sub');
+      check(
+        'same-name folders have distinct trash paths',
+        first !== second &&
+          (await run(
+            `$.rows().filter(n => n === 'sub').length === 2 && $.tree().filter(n => n === 'sub').length === 2`
+          ))
+      );
+      check(
+        'deleting a file preserves its sibling',
+        fake.files.get('/Sync/other/keep.txt')?.data.toString() === 'keep' &&
+          !fake.files.has('/Sync/other/delete.txt')
+      );
+      await run(
+        `$.qa('.tree .tree-item').filter(el => el.textContent.trim() === 'sub')[$.qa('tbody tr.row').filter(r => r.dataset.path.startsWith('/sub_')).findIndex(r => r.dataset.path === ${JSON.stringify(first)})].click(); true`
+      );
+      await until('nested folder', () => run(`$.tree().includes('Мои файлы')`));
+      await run(`$.text('.tree .tree-item', 'Мои файлы').click(); true`);
+      await until('nested file', () => run(`$.rows().includes('лист 1.txt')`));
+      check(
+        'trash tree lists Cyrillic names, spaces and an empty folder',
+        await run(`$.rows().includes('empty') && $.tree().includes('empty')`)
+      );
+      await openTrash(3);
+      await selectTrash(first);
+      await run(`$.text('.toolbar .btn', 'Restore').click(); true`);
+      await until('first restore', () => fake.files.has('/Sync/' + nested));
+      check(
+        'one restore returns only the selected subtree',
+        fake.files.get('/Sync/sub/deep.txt')?.data.toString() === 'deep' &&
+          fake.dirs.has('/Sync/sub/Мои файлы/empty') &&
+          !fake.trash.has(first) &&
+          fake.trash.has(second)
+      );
+      await until('refresh after restore', () =>
+        run(`$.rows().length === 2 && $.tree().filter(n => n === 'sub').length === 1`)
+      );
+      const treeMenu = async (label, action) => {
+        await run(
+          `$.text('.tree .tree-item', ${JSON.stringify(label)}).dispatchEvent(new MouseEvent('contextmenu', {bubbles:true})); true`
+        );
+        await until(action, () => run(`!!$.text('.menu__item', ${JSON.stringify(action)})`));
+        await run(`$.text('.menu__item', ${JSON.stringify(action)}).click(); true`);
+      };
+      await treeMenu('sub', 'Restore as');
+      await until('rename prompt', () => run(`!!$.q('#prompt-input')`));
+      await run(
+        `$.type($.q('#prompt-input'), 'Копия 2'); $.q('.modal form button[type=submit]').click(); true`
+      );
+      const renamed = 'other/Копия 2/second.txt';
+      await until('renamed restore', () => fake.files.has('/Sync/' + renamed));
+      check(
+        'restore as keeps the original parent',
+        !fake.dirs.has('/Sync/other/sub') && fake.trash.size === 1
+      );
+      await run('window.api.syncNow()');
+      await until(
+        'sync restored copies',
+        () =>
+          fs.existsSync(local(renamed)) &&
+          fs.existsSync(local(nested)) &&
+          fs.existsSync(local('sub/Мои файлы/empty'))
+      );
+      check(
+        'restored content syncs back',
+        content(nested) === 'nested' &&
+          content(renamed) === 'second' &&
+          content('sub/deep.txt') === 'deep'
+      );
+      const before = fake.log.length;
+      await run('window.api.syncNow()');
+      await until(
+        'repeat scan',
+        async () =>
+          fake.log.length > before &&
+          (await run(`window.api.getSyncStatus().then(s => s.phase === 'idle')`))
+      );
+      check(
+        'repeat sync preserves both copies and sibling',
+        content('other/keep.txt') === 'keep' &&
+          fake.files.has('/Sync/' + nested) &&
+          fake.files.has('/Sync/' + renamed) &&
+          !fake.log.slice(before).some(l => l.startsWith('DELETE '))
+      );
+      await run(`$.text('.tree .tree-item', 'Disk').click(); true`);
+      await sleep(500);
+      await treeMenu('Trash', 'Empty trash');
+      await until('empty trash confirmation', () =>
+        run(`!!$.text('.modal__foot .btn--primary', 'Empty trash')`)
+      );
+      await run(`$.q('.modal__foot .btn--outline').click(); true`);
+      await until('cancel confirmation', () => run(`!$.q('.modal')`));
+      check(
+        'cancelling Empty trash from the tree preserves the remaining file',
+        !!trashId('/Sync/other/delete.txt')
       );
       await run(`$.qa('.toolbar .btn--icon').at(-1).click(); true`);
       await sleep(500);

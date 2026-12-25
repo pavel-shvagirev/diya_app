@@ -154,6 +154,31 @@ describe('FileTable', () => {
 });
 
 describe('FolderTree', () => {
+  it('expands deleted folders lazily and opens their real trash paths', async () => {
+    api.getTrashList.mockImplementation(async (path?: string) =>
+      list(
+        !path
+          ? [{ ...dir('Old'), path: '/Old_1234567' }]
+          : path === '/Old_1234567'
+            ? [dir('Inner', path)]
+            : []
+      )
+    );
+    render(<FolderTree />);
+    const root = screen.getByText(t.trash).closest('[role=treeitem]') as HTMLElement;
+    expect(api.getTrashList).not.toHaveBeenCalled();
+    fireEvent.click(within(root).getByTitle(t.tipExpand));
+    fireEvent.click(await screen.findByText('Old'));
+    fireEvent.click(await screen.findByText('Inner'));
+    await waitFor(() =>
+      expect(useBrowserStore.getState().view).toEqual({ kind: 'trash', path: '/Old_1234567/Inner' })
+    );
+    expect(screen.getByText('Inner').closest('[role=treeitem]')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+  });
+
   it('flattenTree honours expansion', () => {
     const tree = {
       '/': { dirs: ['/a', '/b'], loaded: true, loading: false },

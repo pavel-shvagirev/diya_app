@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FileTable } from '../../src/renderer/components/FileTable.js';
-import { DND_MIME } from '../../src/renderer/components/FolderTree.js';
+import { DND_MIME, FolderTree } from '../../src/renderer/components/FolderTree.js';
 import { LogView } from '../../src/renderer/components/LogView.js';
 import { Toolbar } from '../../src/renderer/components/Toolbar.js';
 import { t } from '../../src/renderer/lib/strings.js';
@@ -174,6 +174,63 @@ describe('LogView: copy, open the file, filters', () => {
     fireEvent.change(screen.getByDisplayValue('info'), { target: { value: 'debug' } });
     expect(await screen.findByText('{"status":200}')).toBeInTheDocument();
   });
+});
+
+describe('Trash tree context menu', () => {
+  const choose = (node: string, label: string): void => {
+    fireEvent.contextMenu(screen.getByText(node));
+    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+  };
+
+  it('uses the toolbar confirmation and respects cancellation from the Disk view', async () => {
+    const confirm = vi
+      .spyOn(dialogs, 'confirm')
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    render(<FolderTree />);
+    choose(t.trash, t.emptyTrash);
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ message: t.confirmEmptyTrash, danger: true })
+    );
+    expect(api.emptyTrash).not.toHaveBeenCalled();
+    choose(t.trash, t.emptyTrash);
+    await waitFor(() => expect(api.emptyTrash).toHaveBeenCalledTimes(1));
+  });
+
+  it('acts on the clicked trash ID, not the table selection, and leaves a restored subtree', async () => {
+    const old = { ...dir('Old'), path: '/Old_1234567' };
+    api.getTrashList.mockImplementation(async (path?: string) =>
+      list(path ? [file('other.txt')] : [old])
+    );
+    await useBrowserStore.getState().openTrash();
+    render(<FolderTree />);
+    choose('Old', t.open);
+    await waitFor(() => expect(api.getTrashList).toHaveBeenCalledWith(old.path));
+    act(() => useBrowserStore.getState().select('/other.txt', 'replace'));
+    api.getTrashList.mockResolvedValue(list([]));
+    choose('Old', t.restore);
+    await waitFor(() => expect(screen.queryByText('Old')).not.toBeInTheDocument());
+    expect(api.restoreFromTrash).toHaveBeenCalledWith(old.path);
+    expect(useBrowserStore.getState().view).toEqual({ kind: 'trash' });
+  });
+
+  it.each([t.restoreAs, t.deleteForever])(
+    'updates the tree for %s while browsing Disk',
+    async label => {
+      const old = { ...dir('Old'), path: '/Old_1234567' };
+      api.getTrashList.mockResolvedValueOnce(list([old]));
+      await useBrowserStore.getState().toggleExpand('trash:/');
+      vi.spyOn(dialogs, 'prompt').mockResolvedValue('new');
+      vi.spyOn(dialogs, 'confirm').mockResolvedValue(true);
+      render(<FolderTree />);
+      choose('Old', label);
+      if (label === t.restoreAs)
+        await waitFor(() => expect(api.restoreFromTrash).toHaveBeenCalledWith(old.path, 'new'));
+      else await waitFor(() => expect(api.deleteFromTrash).toHaveBeenCalledWith(old.path));
+      await waitFor(() => expect(screen.queryByText('Old')).not.toBeInTheDocument());
+      expect(useBrowserStore.getState().view.kind).toBe('folder');
+    }
+  );
 });
 
 describe('FileTable: menus and drag and drop', () => {

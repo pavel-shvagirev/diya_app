@@ -5,6 +5,20 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Expand Trash folders in the sidebar to browse their contents.
+- Right-click Trash to empty it with confirmation, or a folder inside it for the same actions
+  as in the file list.
+- Sync moves a folder deleted locally to the Disk trash as one item so it can be restored
+  with its contents. Files previously deleted separately are not regrouped.
+
+### Fixed
+
+- Sync no longer recreates a missing local root and treats it as a bulk deletion on the next run.
+- Sync rechecks Disk contents before deletion. If the response is lost, a surviving or restored
+  copy is downloaded instead of deleted again.
+
 ## [0.2.8] - 2026-11-06
 
 ### Changed

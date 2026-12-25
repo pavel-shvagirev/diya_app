@@ -254,7 +254,8 @@ export class YandexDiskClient {
       return { status: response.status, body };
     }
 
-    const isRetryable = response.status === 429 || response.status >= 500;
+    // A previous DELETE may already have succeeded and the path may now hold a new copy.
+    const isRetryable = method !== 'DELETE' && (response.status === 429 || response.status >= 500);
     if (isRetryable && retries < this.options.maxRetries) {
       // The server's own `Retry-After` wins over our backoff, within a sane bound.
       const delay =
@@ -311,6 +312,13 @@ export class YandexDiskClient {
    */
   private async mutate(url: string, method: string, signal?: AbortSignal): Promise<void> {
     const { status, body } = await this.send(url, { method, headers: this.authHeaders(), signal });
+    if (
+      method === 'DELETE' &&
+      status === 202 &&
+      (typeof body.href !== 'string' || !isOperationUrl(body.href))
+    ) {
+      throw new Error('Deletion not confirmed: missing or invalid operation link');
+    }
     if (status === 202 && typeof body.href === 'string') {
       // Only an operation status link is polled. Another link on our own origin is not a
       // status page; a foreign one is refused by pollAsyncOp.
@@ -430,6 +438,15 @@ export class YandexDiskClient {
       );
       const page = res._embedded?.items ?? [];
       total = res._embedded?.total ?? page.length;
+      if (
+        fields &&
+        (!Array.isArray(res._embedded?.items) ||
+          !Number.isSafeInteger(res._embedded.total) ||
+          items.length + page.length > total ||
+          (!page.length && items.length < total))
+      ) {
+        throw new Error('Incomplete sync folder listing');
+      }
       items.push(...page.map(toMetadata));
       if (page.length === 0) break;
     }
