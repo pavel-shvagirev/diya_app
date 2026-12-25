@@ -16,7 +16,6 @@ import {
   openTrashEntry,
   removeEntries,
   renameEntry,
-  restoreEntryAs,
   canShare,
   shareEntry,
 } from '../lib/actions.js';
@@ -27,6 +26,7 @@ import { selectVisible, useBrowserStore } from '../store/browserStore.js';
 import { ContextMenu, type MenuItem } from '../ui/ContextMenu.js';
 import { Icon, type IconName } from '../ui/Icon.js';
 import { DND_MIME } from './FolderTree.js';
+import { trashMenu } from './trashMenu.js';
 
 const ICON_BY_KIND: Record<Kind, IconName> = {
   folder: 'folder',
@@ -108,35 +108,7 @@ export function FileTable(): ReactElement {
   // ── Context menu ───────────────────────────────────────────
 
   const menuItems = (): MenuItem[] => {
-    if (inTrash) {
-      const only = selected.length === 1 ? selected[0] : undefined;
-      const items: MenuItem[] = [];
-      if (only && isDir(only)) {
-        items.push({ label: t.open, icon: 'folder', onClick: () => void openTrashEntry(only) });
-      }
-      items.push({
-        label: t.restore,
-        icon: 'restore',
-        onClick: () => void b().restoreEntries(selected.map(e => e.path)),
-      });
-      if (only) {
-        items.push({
-          label: t.restoreAs,
-          icon: 'restore',
-          onClick: () => void restoreEntryAs(only),
-        });
-      }
-      return [
-        ...items,
-        'sep',
-        {
-          label: t.deleteForever,
-          icon: 'trash',
-          danger: true,
-          onClick: () => void deleteForever(selected),
-        },
-      ];
-    }
+    if (inTrash) return trashMenu(selected);
     const one = selected.length === 1 ? selected[0] : undefined;
     const items: MenuItem[] = [];
     if (one) {

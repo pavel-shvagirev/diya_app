@@ -64,10 +64,7 @@ export async function deleteForever(entries: Entry[]): Promise<void> {
     danger: true,
     submit: t.deleteForever,
   });
-  if (!ok) return;
-  for (const e of entries) await window.api.deleteFromTrash(e.path).catch(() => undefined);
-  await browser().refresh();
-  void browser().loadQuota();
+  if (ok) await browser().deleteForever(entries.map(e => e.path));
 }
 
 export async function emptyTrash(): Promise<void> {

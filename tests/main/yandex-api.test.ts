@@ -307,6 +307,22 @@ describe('YandexDiskClient', () => {
     );
   });
 
+  it('does not replay a DELETE after an ambiguous server error', async () => {
+    mockFetch.mockResolvedValueOnce(res(503, {}));
+    await expect(client.deleteFile('/d')).rejects.toThrow('503');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an incomplete sync folder listing instead of treating it as empty', async () => {
+    mockFetch.mockResolvedValueOnce(res(200, { _embedded: { total: 1, items: [] } }));
+    await expect(client.listFolder('/d')).rejects.toThrow();
+  });
+
+  it('does not report an unconfirmed asynchronous deletion as successful', async () => {
+    mockFetch.mockResolvedValueOnce(res(202, {}));
+    await expect(client.deleteFile('/d')).rejects.toThrow();
+  });
+
   it('retries 429/5xx with backoff then succeeds', async () => {
     mockFetch
       .mockResolvedValueOnce(res(429, {}))

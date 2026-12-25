@@ -35,13 +35,16 @@ Unofficial desktop client for [Yandex Disk](https://disk.yandex.com/): a compact
 - **File manager:** folder tree, sortable table, breadcrumbs, name filter, drag and drop
   (upload from the OS, move between folders), keyboard control.
 - **Operations:** upload and download files and folders, new folder, rename, copy, move,
-  delete to the Disk trash, restore (also under a new name; folders in the trash can be opened),
-  delete forever, empty trash.
+  delete to the Disk trash, browse the Trash tree, restore folders with their contents
+  (also under a new name),
+  delete forever, empty trash. Right-click Trash in the sidebar to empty it or right-click
+  a folder inside it to open, restore or permanently delete it.
 - **Sync:** one pair "local folder ⇄ Disk folder", two-way, every 60 s and on local changes. A file
   changed on both sides keeps both versions (`name (conflict copy YYYY-MM-DD HH-mm).ext`;
   "конфликтная копия" in the Russian interface). Deletions on one side move the file or folder to
-  the trash of the other side. A run that would delete a suspicious share of the files is refused.
-  Pause/resume from the tray.
+  the trash of the other side. A run that would delete a suspicious share of local files is refused.
+  If the local sync folder is unavailable, restore the original folder or reconnect the drive.
+  Do not replace it with an empty folder. Pause/resume from the tray.
 - **Log window** (`Ctrl/Cmd+Shift+L`): API calls, transfers and every sync decision with its
   reason; categories, verbosity, search. Tokens and signed links are never written to it, but file
   names and paths are, so read a log before you share it; the `trace` level also records whole

@@ -283,6 +283,16 @@ describe('SyncEngine', () => {
   });
 
   describe('symbolic links are never followed', () => {
+    it('does not treat a replacement link at the sync root as an empty folder', async () => {
+      write('a.txt', 'a', 1000);
+      await engine.syncNow();
+      rmSync(localDir, { recursive: true });
+      mkdirSync(join(tmp, 'outside'));
+      symlinkSync(join(tmp, 'outside'), localDir, 'junction');
+      await engine.syncNow();
+      expect(remote.removed).toEqual([]);
+    });
+
     it('a synced file replaced by a link is left alone on the Disk, not deleted', async () => {
       write('doc.txt', 'v1', 1000);
       await engine.syncNow();
@@ -374,6 +384,9 @@ describe('SyncEngine', () => {
       rmSync(localDir, { recursive: true });
       await engine.syncNow();
       expect(engine.getProgress().error).toContain('Refusing to delete');
+      await engine.syncNow();
+      expect(existsSync(localDir)).toBe(false);
+      expect(remote.removed).toEqual([]);
       expect(remote.files.size).toBe(15);
     });
 
@@ -861,14 +874,153 @@ describe('SyncEngine', () => {
       expect(engine.getProgress()).toMatchObject({ error: null, failures: [] });
     });
 
-    it('a folder deleted locally is deleted on the Disk, files first', async () => {
+    it('never recreates a missing sync root even below the mass deletion threshold', async () => {
+      await synced();
+      rmSync(localDir, { recursive: true });
+      await engine.syncNow();
+      expect(remote.removed).toEqual([]);
+      expect(existsSync(localDir)).toBe(false);
+    });
+
+    it('detects an addition to the parent while checking a child without a revision', async () => {
+      remote.put('/Sync/d/sub/b', 'v');
+      await synced();
+      rmSync(local('d'), { recursive: true });
+      const list = remote.list.bind(remote);
+      let calls = 0;
+      remote.list = async p => {
+        if (p === '/Sync/d/sub' && ++calls === 2) remote.put('/Sync/d/new', 'new');
+        return list(p);
+      };
+      await engine.syncNow();
+      expect(remote.files.has('/Sync/d/new')).toBe(true);
+      expect(remote.removed).toEqual([]);
+    });
+
+    it('cancels a delete when the local folder returns during verification', async () => {
+      await synced();
+      rmSync(local('d'), { recursive: true });
+      remote.revision = async () => {
+        mkdirSync(local('d'), { recursive: true });
+        return 10;
+      };
+      await engine.syncNow();
+      expect(remote.removed).toEqual([]);
+      expect(engine.getProgress().failures.join()).toContain('Local deletion not confirmed');
+    });
+
+    it('refuses a subtree if a planned file is missing from the final listing', async () => {
+      await synced();
+      rmSync(local('d'), { recursive: true });
+      remote.revision = async () => {
+        remote.files.delete('/Sync/d/a.txt');
+        return 10;
+      };
+      await engine.syncNow();
+      expect(remote.removed).toEqual([]);
+      expect(engine.getProgress().failures.join()).toContain('Folder contents changed');
+    });
+
+    it('keeps a file replaced by a remote folder after the scan', async () => {
+      await synced();
+      rmSync(local('d/a.txt'));
+      const list = remote.list.bind(remote);
+      remote.list = async p => {
+        const page = await list(p);
+        if (p === '/Sync/d') {
+          remote.files.delete('/Sync/d/a.txt');
+          remote.put('/Sync/d/a.txt/new', 'new');
+        }
+        return page;
+      };
+      await engine.syncNow();
+      expect(remote.removed).toEqual([]);
+    });
+
+    it('cancels the deletion if the Disk revision changes during verification', async () => {
+      await synced();
+      rmSync(local('d'), { recursive: true });
+      remote.revision = async () => ++remote.revisionCalls;
+      await engine.syncNow();
+      expect(remote.removed).toEqual([]);
+      expect(engine.getProgress().failures).toHaveLength(1);
+      remote.revision = async () => 10;
+      await engine.syncNow();
+      expect(remote.removed).toEqual(['/Sync/d']);
+    });
+
+    it('rolls back all sync state and sends no DELETE on a SQLite failure', async () => {
+      await synced();
+      rmSync(local('d'), { recursive: true });
+      const id = db.getPairs()[0]!.id;
+      const before = db.getSyncStates(id);
+      const remove = db.removeSyncState.bind(db);
+      vi.spyOn(db, 'removeSyncState').mockImplementation((pair, rel) => {
+        if (rel === 'd/a.txt') throw new Error('disk full');
+        remove(pair, rel);
+      });
+      await engine.syncNow();
+      expect(engine.getProgress().failures).toHaveLength(1);
+      expect(db.getSyncStates(id)).toEqual(before);
+      expect(remote.removed).toEqual([]);
+    });
+
+    it('downloads a surviving file instead of repeating an uncertain deletion', async () => {
+      await synced();
+      rmSync(local('d/a.txt'));
+      const remove = vi.spyOn(remote, 'remove').mockRejectedValueOnce(new Error('timeout'));
+      await engine.syncNow();
+      await engine.syncNow();
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(readFileSync(local('d/a.txt'), 'utf8')).toBe('a');
+    });
+
+    it('does not delete a restored folder after losing the response and restarting', async () => {
+      await synced();
+      rmSync(local('d'), { recursive: true });
+      const snapshot = new Map(remote.files);
+      const remove = remote.remove.bind(remote);
+      remote.remove = async p => {
+        await remove(p);
+        throw new Error('response lost');
+      };
+      await engine.syncNow();
+      expect(engine.getProgress().failures).toHaveLength(1);
+      remote.remove = remove;
+      remote.dirs.add('/Sync/d');
+      remote.files = snapshot;
+      engine.stop();
+      db.close();
+      db = new SyncDB(join(tmp, 'sync.db'));
+      engine = new SyncEngine(remote, db, { watch: false, minGapMs: 0 });
+      engine.configure(db.getPairs()[0]!);
+      await engine.syncNow();
+      expect(remote.removed).toEqual(['/Sync/d']);
+      expect(readFileSync(local('d/a.txt'), 'utf8')).toBe('a');
+    });
+
+    it('trashes a synced subtree in one request and forgets all descendants', async () => {
+      remote.put('/Sync/d/sub/b.txt', 'b');
       await synced();
       remote.removed.length = 0;
       rmSync(local('d'), { recursive: true });
       await engine.syncNow();
       expect(remote.dirs.has('/Sync/d')).toBe(false);
       expect(remote.files.has('/Sync/d/a.txt')).toBe(false);
-      expect(remote.removed).toEqual(['/Sync/d/a.txt', '/Sync/d']);
+      expect(remote.removed).toEqual(['/Sync/d']);
+      expect(db.getSyncStates(db.getPairs()[0]!.id).size).toBe(0);
+      remote.put('/Sync/d/sub/b.txt', 'b');
+      await engine.syncNow();
+      expect(readFileSync(local('d/sub/b.txt'), 'utf8')).toBe('b');
+    });
+
+    it('keeps the whole subtree if the final listing finds an ignored file', async () => {
+      await synced();
+      rmSync(local('d'), { recursive: true });
+      remote.put('/Sync/d/.hidden', 'keep');
+      await engine.syncNow();
+      expect(remote.removed).toEqual([]);
+      expect(engine.getProgress().failures).toHaveLength(1);
     });
 
     it('nested folders go deepest first', async () => {
@@ -1164,6 +1316,20 @@ describe('SyncEngine', () => {
     });
 
     describe('empty folders, which the flat list cannot show', () => {
+      it('does not trash a subtree changed after the flat scan', async () => {
+        remote.put('/d/a.txt', 'original');
+        const e = makeRoot();
+        await e.syncNow();
+        rmSync(inRoot('d'), { recursive: true });
+        remote.afterList = () => remote.put('/d/a.txt', 'modified');
+        await e.syncNow();
+        expect(remote.removed).toEqual([]);
+        expect(e.getProgress().failures).toHaveLength(1);
+        remote.afterList = undefined;
+        await e.syncNow();
+        expect(readFileSync(inRoot('d/a.txt'), 'utf8')).toBe('modified');
+      });
+
       it('an empty folder deleted locally is deleted on the Disk by the very next flat run', async () => {
         remote.dirs.add('/empty');
         const e = makeRoot();
@@ -1172,7 +1338,7 @@ describe('SyncEngine', () => {
         rmSync(inRoot('empty'), { recursive: true });
         await e.syncNow();
         expect(remote.dirs.has('/empty')).toBe(false);
-        expect(remote.listCalls).toEqual([]); // no walk of the tree
+        expect(remote.listCalls).toEqual(['/empty']); // verify only the deletion candidate
         expect(e.getProgress()).toMatchObject({ error: null, failures: [] });
       });
 

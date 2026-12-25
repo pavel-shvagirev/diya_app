@@ -1,14 +1,30 @@
-import { useMemo, useState, type DragEvent, type KeyboardEvent, type ReactElement } from 'react';
+import {
+  Fragment,
+  useMemo,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactElement,
+} from 'react';
 
-import { baseName, parentOf } from '../lib/entries.js';
+import { emptyTrash } from '../lib/actions.js';
+import { baseName } from '../lib/entries.js';
 import { t } from '../lib/strings.js';
-import { useBrowserStore, type TreeNode } from '../store/browserStore.js';
+import {
+  TRASH,
+  trashKey,
+  trashPath,
+  treeParent,
+  useBrowserStore,
+  type TreeNode,
+} from '../store/browserStore.js';
 import { useSyncStore } from '../store/syncStore.js';
+import { ContextMenu, type MenuItem } from '../ui/ContextMenu.js';
 import { DiskLogo } from '../ui/DiskLogo.js';
 import { Icon } from '../ui/Icon.js';
+import { trashMenu } from './trashMenu.js';
 
 export const DND_MIME = 'application/x-yadisk-paths';
-const TRASH = '\u0000trash';
 
 interface Row {
   path: string;
@@ -36,14 +52,19 @@ export function FolderTree(): ReactElement {
   const syncRemote = useSyncStore(s => s.config?.remotePath);
   const [cursor, setCursor] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const b = useBrowserStore.getState;
 
-  const rows = useMemo(() => flattenTree(tree, expanded), [tree, expanded]);
-  const order = useMemo(() => [...rows.map(r => r.path), TRASH], [rows]);
-  const currentKey = view.kind === 'trash' ? TRASH : view.path;
+  const rows = useMemo(
+    () => [...flattenTree(tree, expanded), ...flattenTree(tree, expanded, TRASH)],
+    [tree, expanded]
+  );
+  const order = useMemo(() => rows.map(r => r.path), [rows]);
+  const currentKey = view.kind === 'trash' ? trashKey(view.path) : view.path;
 
   const open = (key: string): void => {
     if (key === TRASH) void b().openTrash();
+    else if (key.startsWith(TRASH)) void b().openTrash({ path: trashPath(key) });
     else void b().openFolder(key);
   };
 
@@ -53,19 +74,19 @@ export function FolderTree(): ReactElement {
     const at2 = (n: number): string => order[Math.max(0, Math.min(order.length - 1, n))] ?? at;
     if (e.key === 'ArrowDown') setCursor(at2(i + 1));
     else if (e.key === 'ArrowUp') setCursor(at2(i - 1));
-    else if (e.key === 'ArrowRight' && at !== TRASH) {
+    else if (e.key === 'ArrowRight') {
       if (!expanded[at]) void b().toggleExpand(at);
-      else setCursor(at2(i + 1));
-    } else if (e.key === 'ArrowLeft' && at !== TRASH) {
+      else if (tree[at]?.dirs.length) setCursor(at2(i + 1));
+    } else if (e.key === 'ArrowLeft') {
       if (expanded[at] && at !== '/') void b().toggleExpand(at);
-      else if (at !== '/') setCursor(parentOf(at));
+      else if (at !== '/') setCursor(treeParent(at));
     } else if (e.key === 'Enter') open(at);
     else return;
     e.preventDefault();
   };
 
   const onDragOver = (e: DragEvent, key: string): void => {
-    if (key !== TRASH && e.dataTransfer.types.includes(DND_MIME)) {
+    if (!key.startsWith(TRASH) && e.dataTransfer.types.includes(DND_MIME)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       setDropTarget(key);
@@ -75,7 +96,7 @@ export function FolderTree(): ReactElement {
   const onDrop = (e: DragEvent, key: string): void => {
     setDropTarget(null);
     const raw = e.dataTransfer.getData(DND_MIME);
-    if (key === TRASH || !raw) return;
+    if (key.startsWith(TRASH) || !raw) return;
     e.preventDefault();
     void b().moveEntries(JSON.parse(raw) as string[], key);
   };
@@ -91,69 +112,88 @@ export function FolderTree(): ReactElement {
       .join(' ');
 
   return (
-    <div
-      className="tree"
-      role="tree"
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-      onBlur={() => setCursor(null)}
-    >
-      {rows.map(({ path, depth }) => {
-        const node = tree[path];
-        const hasChildren = !node?.loaded || node.dirs.length > 0;
-        return (
-          <div
-            key={path}
-            role="treeitem"
-            aria-selected={path === currentKey}
-            aria-expanded={hasChildren ? Boolean(expanded[path]) : undefined}
-            className={classFor(path)}
-            style={{ paddingLeft: 6 + depth * 16 }}
-            onClick={() => {
-              setCursor(null);
-              open(path);
-            }}
-            onDragOver={e => onDragOver(e, path)}
-            onDragLeave={() => setDropTarget(null)}
-            onDrop={e => onDrop(e, path)}
-          >
-            <span
-              className="tree-chevron"
-              title={hasChildren ? (expanded[path] ? t.tipCollapse : t.tipExpand) : undefined}
-              onClick={e => {
-                e.stopPropagation();
-                if (hasChildren) void b().toggleExpand(path);
-              }}
-            >
-              {hasChildren && (
-                <Icon name={expanded[path] ? 'chevron-down' : 'chevron-right'} size={12} />
-              )}
-            </span>
-            {path === '/' ? <DiskLogo /> : <Icon name="folder" className="icon--folder" />}
-            <span className="tree-item__label">{path === '/' ? t.disk : baseName(path)}</span>
-            {syncRemote === path && (
-              <span className="badge-sync" title={t.syncFolderMarker}>
-                <Icon name="sync" size={13} />
-              </span>
-            )}
-          </div>
-        );
-      })}
-      <div className="tree-sep" />
+    <>
       <div
-        role="treeitem"
-        aria-selected={currentKey === TRASH}
-        className={classFor(TRASH)}
-        style={{ paddingLeft: 6 }}
-        onClick={() => {
-          setCursor(null);
-          open(TRASH);
-        }}
+        className="tree"
+        role="tree"
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        onBlur={() => setCursor(null)}
       >
-        <span className="tree-chevron" />
-        <Icon name="trash" className="icon--muted" />
-        <span className="tree-item__label">{t.trash}</span>
+        {rows.map(({ path, depth }) => {
+          const node = tree[path];
+          const label =
+            path === '/'
+              ? t.disk
+              : path === TRASH
+                ? t.trash
+                : (tree[treeParent(path)]?.labels?.[path] ?? baseName(path));
+          const hasChildren = !node?.loaded || node.dirs.length > 0;
+          return (
+            <Fragment key={path}>
+              {path === TRASH && <div className="tree-sep" />}
+              <div
+                role="treeitem"
+                aria-level={depth + 1}
+                aria-selected={path === currentKey}
+                aria-expanded={hasChildren ? Boolean(expanded[path]) : undefined}
+                className={classFor(path)}
+                onContextMenu={e => {
+                  if (!path.startsWith(TRASH)) return;
+                  e.preventDefault();
+                  const items: MenuItem[] =
+                    path === TRASH
+                      ? [
+                          {
+                            label: t.emptyTrash,
+                            icon: 'trash-x',
+                            danger: true,
+                            onClick: () => void emptyTrash(),
+                          },
+                        ]
+                      : trashMenu([{ type: 'dir', name: label, path: trashPath(path) }]);
+                  setMenu({ x: e.clientX, y: e.clientY, items });
+                }}
+                style={{ paddingLeft: 6 + depth * 16 }}
+                onClick={() => {
+                  setCursor(null);
+                  open(path);
+                }}
+                onDragOver={e => onDragOver(e, path)}
+                onDragLeave={() => setDropTarget(null)}
+                onDrop={e => onDrop(e, path)}
+              >
+                <span
+                  className="tree-chevron"
+                  title={hasChildren ? (expanded[path] ? t.tipCollapse : t.tipExpand) : undefined}
+                  onClick={e => {
+                    e.stopPropagation();
+                    if (hasChildren) void b().toggleExpand(path);
+                  }}
+                >
+                  {hasChildren && (
+                    <Icon name={expanded[path] ? 'chevron-down' : 'chevron-right'} size={12} />
+                  )}
+                </span>
+                {path === '/' ? (
+                  <DiskLogo />
+                ) : path === TRASH ? (
+                  <Icon name="trash" className="icon--muted" />
+                ) : (
+                  <Icon name="folder" className="icon--folder" />
+                )}
+                <span className="tree-item__label">{label}</span>
+                {syncRemote === path && (
+                  <span className="badge-sync" title={t.syncFolderMarker}>
+                    <Icon name="sync" size={13} />
+                  </span>
+                )}
+              </div>
+            </Fragment>
+          );
+        })}
       </div>
-    </div>
+      {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+    </>
   );
 }

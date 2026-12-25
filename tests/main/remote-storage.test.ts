@@ -6,6 +6,7 @@ vi.mock('../../src/main/transfer.js', () => transfer);
 import { YandexRemote } from '../../src/main/remote-storage.js';
 
 const client = {
+  getDiskInfo: vi.fn(),
   listFolder: vi.fn(),
   listAllFiles: vi.fn(),
   getMeta: vi.fn(),
@@ -17,6 +18,14 @@ const remote = new YandexRemote(client as never);
 beforeEach(() => vi.clearAllMocks());
 
 describe('YandexRemote', () => {
+  it('passes the cancellation signal and returns the Disk revision used before deletion', async () => {
+    const { signal } = new AbortController();
+    client.getDiskInfo.mockResolvedValueOnce({ revision: 123 }).mockResolvedValueOnce({});
+    expect(await remote.revision(signal)).toBe(123);
+    expect(client.getDiskInfo).toHaveBeenCalledWith(signal);
+    expect(await remote.revision(signal)).toBeUndefined();
+  });
+
   it('lists a folder as RemoteEntry values (dir flag, md5, defaults for missing fields)', async () => {
     client.listFolder.mockResolvedValue({
       items: [

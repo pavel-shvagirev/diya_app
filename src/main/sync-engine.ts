@@ -16,7 +16,7 @@
  */
 import { createHash } from 'crypto';
 import { createReadStream, existsSync } from 'fs';
-import { mkdir, readdir, rename, rm, stat } from 'fs/promises';
+import { lstat, mkdir, readdir, rename, rm, stat } from 'fs/promises';
 import * as path from 'path';
 
 import { resolveSafePath } from '../shared/validation.js';
@@ -141,7 +141,7 @@ type Op =
   | { kind: 'mkdirLocal'; rel: string }
   | { kind: 'upload'; rel: string; size: number }
   | { kind: 'download'; rel: string; size: number }
-  | { kind: 'deleteRemote'; rel: string }
+  | { kind: 'deleteRemote'; rel: string; descendants?: string[] }
   | { kind: 'deleteLocal'; rel: string }
   | { kind: 'conflict'; rel: string; size: number };
 
@@ -437,13 +437,9 @@ export class SyncEngine {
     let remote: Map<string, RemoteEntry>;
     let flat = false;
     const state = this.db.getSyncStates(pair.id);
-    let rootExisted = true;
     try {
-      rootExisted = await stat(pair.localPath).then(
-        st => st.isDirectory(),
-        () => false
-      );
-      await mkdir(pair.localPath, { recursive: true });
+      // Recreating a missing mount would turn the next scan into a deliberate bulk delete.
+      await this.requireLocalRoot(pair.localPath);
       local = await this.scanLocal(pair.localPath);
       ({ entries: remote, flat } = await this.scanRemote(pair.remotePath, signal));
       this.flatRun = flat;
@@ -452,7 +448,8 @@ export class SyncEngine {
         `scan: ${local.size} local, ${remote.size} remote (${flat ? 'flat list' : 'folder walk'}), ${state.size} known`
       );
       ops = await this.plan(pair, local, remote, state, signal);
-      this.guardDeletes(ops, state, rootExisted);
+      this.guardDeletes(ops, state);
+      ops = this.groupRemoteDeletes(ops, remote);
     } catch (err) {
       if (signal.aborted) return this.endCancelled();
       const message = err instanceof Error ? err.message : String(err);
@@ -584,6 +581,12 @@ export class SyncEngine {
   }
 
   // ── Scanning ─────────────────────────────────────────────────
+
+  private async requireLocalRoot(root: string): Promise<void> {
+    const info = await lstat(root).catch(() => undefined);
+    if (!info?.isDirectory())
+      throw new Error('Refusing to delete: local sync folder is unavailable');
+  }
 
   private async scanLocal(root: string): Promise<Map<string, LocalEntry>> {
     const out = new Map<string, LocalEntry>();
@@ -1048,19 +1051,12 @@ export class SyncEngine {
    * - Files that vanished from the Disk (`deleteLocal`) are always checked: an empty or
    *   half-empty listing is far more likely to be an API hiccup than the user deleting
    *   everything in the cloud.
-   * - Files the user removed locally (`deleteRemote`) are carried to the Disk (its trash,
-   *   so reversible) — unless the whole sync folder was missing at the start of the run
-   *   (unmounted drive, renamed or moved folder), where "everything is gone" is not a decision.
+   * - A missing local root stops the entire scan, regardless of the deletion count.
    */
-  private guardDeletes(ops: Op[], state: Map<string, unknown>, rootExisted: boolean): void {
-    const count = (kind: Op['kind']): number => ops.filter(o => o.kind === kind).length;
-    const suspicious = (n: number): boolean =>
-      n >= MIN_GUARDED_DELETES && n > state.size * MAX_DELETE_RATIO;
-    const fromDisk = count('deleteLocal');
-    const fromLocal = rootExisted ? 0 : count('deleteRemote');
-    if (suspicious(fromDisk) || suspicious(fromLocal)) {
-      const n = fromDisk + fromLocal;
-      logger.error('sync', `guard: ${n} deletions of ${state.size} synced files`, { rootExisted });
+  private guardDeletes(ops: Op[], state: Map<string, unknown>): void {
+    const n = ops.filter(o => o.kind === 'deleteLocal').length;
+    if (n >= MIN_GUARDED_DELETES && n > state.size * MAX_DELETE_RATIO) {
+      logger.error('sync', `guard: ${n} deletions of ${state.size} synced files`);
       throw new Error(
         `Refusing to delete ${n} of ${state.size} synced files — check that both folders are available`
       );
@@ -1130,6 +1126,78 @@ export class SyncEngine {
       return now.size === l.size && Math.abs(now.mtimeMs - l.mtimeMs) <= MTIME_TOLERANCE_MS;
     } catch {
       return false;
+    }
+  }
+
+  /** After the guard counts every deletion, keep each fully approved folder intact in Trash. */
+  private groupRemoteDeletes(ops: Op[], remote: Map<string, RemoteEntry>): Op[] {
+    const folders = new Map<string, string[]>();
+    for (const op of ops) {
+      if (op.kind === 'deleteRemote' && remote.get(op.rel)?.isDir) {
+        op.descendants = [];
+        folders.set(op.rel, op.descendants);
+      }
+    }
+    return ops.filter(op => {
+      if (op.kind !== 'deleteRemote') return true;
+      let root = op.rel;
+      while (root.includes('/')) {
+        const parent = root.slice(0, root.lastIndexOf('/'));
+        if (!folders.has(parent)) break;
+        root = parent;
+      }
+      if (root === op.rel) return true;
+      folders.get(root)?.push(op.rel);
+      return false;
+    });
+  }
+
+  private matchesDeletion(item: RemoteEntry, old: RemoteEntry | undefined): boolean {
+    return (
+      !!old &&
+      item.path === old.path &&
+      item.isDir === old.isDir &&
+      (item.isDir ||
+        (item.size === old.size && item.modified === old.modified && item.md5 === old.md5))
+    );
+  }
+
+  /** A flat scan can miss entries; even a full walk skips dotfiles. Never delete on a mismatch. */
+  private async verifySubtree(
+    pair: SyncPairPaths,
+    paths: string[],
+    remote: Map<string, RemoteEntry>,
+    signal: AbortSignal
+  ): Promise<void> {
+    const revision = await this.remote.revision?.(signal);
+    const dirs = paths.filter(rel => remote.get(rel)?.isDir);
+    for (const dir of paths) {
+      if (this.retryHold(dir)) throw new Error(`Retry pending: ${dir}`);
+    }
+    const check = async (order: string[]): Promise<void> => {
+      const pending = new Set(paths.slice(1));
+      for (const dir of order) {
+        const full = this.remoteFull(pair, dir);
+        for (const item of await this.remote.list(full, signal)) {
+          const rel = `${dir}/${item.name}`;
+          if (
+            !pending.delete(rel) ||
+            item.path !== `${full}/${item.name}` ||
+            !this.matchesDeletion(item, remote.get(rel))
+          ) {
+            throw new Error(`Folder contents changed or not synced: ${rel}`);
+          }
+        }
+      }
+      if (pending.size) throw new Error('Folder contents changed before deletion');
+    };
+    await check(dirs);
+    // DELETE has no revision precondition. Without a revision, recheck nested trees in
+    // reverse order so a change to an already listed parent is not silently included.
+    if (revision === undefined) {
+      if (dirs.length > 1) await check(dirs.reverse());
+    } else if (revision !== (await this.remote.revision?.(signal))) {
+      throw new Error('Disk revision changed before deletion');
     }
   }
 
@@ -1208,12 +1276,38 @@ export class SyncEngine {
         await this.recordDownloaded(pair, op.rel, r);
         return op.size;
       }
-      case 'deleteRemote':
+      case 'deleteRemote': {
         this.flatCache = undefined;
-        await this.remote.remove(rfull, signal);
-        this.db.removeSyncState(pair.id, op.rel);
-        this.knownDirs.delete(op.rel);
+        const paths = [op.rel, ...(op.descendants ?? [])];
+        if (op.descendants) {
+          await this.verifySubtree(pair, paths, remote, signal);
+        } else if (
+          !this.matchesDeletion(await this.remote.stat(rfull, signal), remote.get(op.rel))
+        ) {
+          throw new Error(`File changed before deletion: ${op.rel}`);
+        }
+        await this.requireLocalRoot(pair.localPath);
+        const absent = await lstat(full).then(
+          () => false,
+          (err: NodeJS.ErrnoException) => err.code === 'ENOENT'
+        );
+        if (!absent) throw new Error(`Local deletion not confirmed: ${op.rel}`);
+        signal.throwIfAborted();
+        // Consume the deletion decision durably BEFORE sending it. A crash or lost response
+        // must make a surviving/restored copy look new, never eligible for another DELETE.
+        this.db.forgetRemoteDelete(pair.id, paths);
+        for (const rel of paths) {
+          this.knownDirs.delete(rel);
+          this.retries.delete(rel);
+        }
+        try {
+          await this.remote.remove(rfull, signal);
+        } catch (err) {
+          this.invalidateRemote();
+          throw err;
+        }
         return 0;
+      }
       case 'deleteLocal':
         if (local.get(op.rel)?.isDir) {
           if (!(await this.removeEmptyDir(full))) {

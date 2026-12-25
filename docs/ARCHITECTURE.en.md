@@ -74,8 +74,8 @@ walk the folders; the others read the flat list: one request per 1000 files, onl
 engine uses (`fields`). The flat list has no folders, so they come from the paths of the files;
 empty ones are remembered from the last full scan, but only as a guess: a flat run never creates a
 folder because of it. Each such folder is asked for by itself (`stat`, at most 25 per run, one
-request each): a 404 means it was deleted on the Disk, and a folder deleted locally is deleted on
-the Disk (it holds no file, or the flat list would show it). An empty folder created on the Disk in
+request each): a 404 means it was deleted on the Disk. A folder deleted locally is listed again
+before it can be moved to the Disk trash. An empty folder created on the Disk in
 between is seen at the next full scan. Changes made through the file manager (delete, copy, move,
 new folder, upload, restore from the trash) call `SyncEngine.invalidateRemote()`, so the next run
 reads the whole tree. The list is read page by page while the Disk changes, so a file can slip
@@ -97,17 +97,24 @@ move when an empty folder is created, so those are still found by the walk only.
 
 **Folders.** A folder seen on both sides at a run is recorded in `sync_state`. A recorded folder
 that is missing on one side was deleted there, and the deletion is carried to the other side (the
-Disk trash, or the system trash), deepest folder last, but only if nothing is left inside that was
+Disk trash, or the system trash), but only if nothing is left inside that was
 not deleted too. If the other side holds a file that was not deleted (added meanwhile, changed,
 or hidden), the folder is made again on the side that lost it and the content decides; a local
 folder that still holds hidden files of the user is kept. A folder never seen on both sides is
-new and is created on the other side. Folder deletions are decided only after a full scan, never
-from the absence of a folder in the flat list.
+new and is created on the other side. A missing folder in the flat list alone never proves deletion.
+
+**Deleting on the Disk.** Sync checks individual files with `stat` and lists each folder of an
+approved subtree without filtering. A mismatch or a change in Disk revision cancels the group.
+Without a revision, nested trees are checked again in reverse order. The API has no conditional
+folder DELETE: changes after the last check can still be included. One request preserves the tree.
+Before sending it, sync removes the exact planned paths from `sync_state` in one SQLite transaction.
+If the transaction fails, nothing is sent. After a crash or an unconfirmed request, a surviving or
+restored copy is treated as new and downloaded, not deleted again. This can undo a local deletion.
 
 Safety rules: a file changed on both sides keeps both versions; a file whose size/md5 cannot be
 compared yet waits for the next run; files modified in the last 2 s are deferred; a run whose
 deletions exceed 50 % of the known files (and at least 10) is refused when the Disk listing looks
-emptied, or when the local folder vanished; local deletions are carried to the Disk trash.
+emptied. A missing local root or a symlink in its place stops every run regardless of file count.
 
 ### Why sync is a periodic comparison, not a change journal
 
@@ -141,8 +148,8 @@ periodic check that repairs a lost cursor.
 ## Reliability of the API layer
 
 - Every API request has a timeout (30 s, body included). Only reads (GET) are repeated after a
-  network failure; a lost response to a write may hide a write that happened. 429 and 5xx are
-  repeated with backoff, the server's `Retry-After` (seconds or a date, at most a minute) wins.
+  network failure; a lost response to a write may hide a write that happened. Except for DELETE,
+  429 and 5xx are retried with backoff. The server's `Retry-After` takes precedence (up to 1 min).
 - Errors are `YandexApiError` (`api-error.ts`): `status`, the API `error` id and `description`.
   Code branches on `errorStatus()`, never on message text.
 - A 202 is polled only when its link is an operation status link on the API origin

@@ -29,6 +29,7 @@ export type View = { kind: 'folder'; path: string } | { kind: 'trash'; path?: st
 export interface TreeNode {
   /** Child folder paths. */
   dirs: string[];
+  labels?: Record<string, string>;
   loaded: boolean;
   loading: boolean;
 }
@@ -85,6 +86,7 @@ interface BrowserState {
   uploadFiles: (localPaths?: string[]) => Promise<void>;
   /** Put items back from the trash; `name` (one item only) restores under a new name. */
   restoreEntries: (paths: string[], name?: string) => Promise<void>;
+  deleteForever: (paths: string[]) => Promise<void>;
   emptyTrash: () => Promise<void>;
 }
 
@@ -97,6 +99,20 @@ const toEntry = (f: FileMetadata): Entry => ({
   mime_type: f.mime_type,
   public_url: f.public_url,
 });
+
+// Tree keys only. The API and history always use paths relative to their own root.
+export const TRASH = 'trash:/';
+export const trashKey = (path = '/'): string => `trash:${path}`;
+export const trashPath = (key: string): string => key.slice('trash:'.length);
+export const treeParent = (key: string): string =>
+  key.startsWith(TRASH) ? trashKey(parentOf(trashPath(key))) : parentOf(key);
+
+function treeNode(key: string, entries: Entry[]): TreeNode {
+  const dirs = entries.filter(isDir);
+  if (!key.startsWith(TRASH)) return { dirs: dirs.map(e => e.path), loaded: true, loading: false };
+  const labels = Object.fromEntries(dirs.map(e => [trashKey(e.path), e.name]));
+  return { dirs: Object.keys(labels), labels, loaded: true, loading: false };
+}
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const reportError = (e: unknown): void => useErrorStore.getState().addError(errMsg(e));
@@ -136,6 +152,18 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
       : get().openTrash({ push, path: view.path });
 
   const refreshView = (): Promise<void> => openView(get().view, false);
+
+  // A tree command can remove the open folder or an ancestor of it, unlike a table command.
+  const removedFromTrash = (path: string): void => {
+    const parent = parentOf(path);
+    const view = get().view;
+    if (view.kind === 'trash' && view.path && isInside(view.path, path)) {
+      set({ view: parent === '/' ? { kind: 'trash' } : { kind: 'trash', path: parent } });
+    }
+    const current = get().view;
+    if (current.kind !== 'trash' || (current.path ?? '/') !== parent)
+      reloadTree([trashKey(parent)]);
+  };
 
   /** Run an operation; report failures; always re-read the listing afterwards. */
   const run = async (op: () => Promise<void>, touched: string[] = []): Promise<void> => {
@@ -188,15 +216,12 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
         set(s => ({
           tree: {
             ...s.tree,
-            [path]: {
-              dirs: entries.filter(isDir).map(e => e.path),
-              loaded: true,
-              loading: false,
-            },
+            [path]: treeNode(path, entries),
           },
         }));
         show({ kind: 'folder', path }, entries, push);
-        for (const p of Object.keys(expanded)) void get().loadTreeNode(p);
+        for (const p of Object.keys(expanded))
+          if (expanded[p] && !p.startsWith(TRASH)) void get().loadTreeNode(p);
       } catch (e) {
         if (seq !== loadSeq) return;
         set({ loading: false, error: errMsg(e), view: { kind: 'folder', path }, entries: [] });
@@ -211,7 +236,16 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
       try {
         const res = path ? await window.api.getTrashList(path) : await window.api.getTrashList();
         if (seq !== loadSeq) return;
-        show(view, res.items.map(toEntry), opts?.push ?? true);
+        const entries = res.items.map(toEntry);
+        const key = trashKey(path);
+        const expanded = { ...get().expanded, [key]: true };
+        for (let p = key; p !== TRASH;) {
+          p = treeParent(p);
+          expanded[p] = true;
+          void get().loadTreeNode(p);
+        }
+        set(s => ({ expanded, tree: { ...s.tree, [key]: treeNode(key, entries) } }));
+        show(view, entries, opts?.push ?? true);
       } catch (e) {
         if (seq !== loadSeq) return;
         set({ loading: false, error: errMsg(e), view, entries: [] });
@@ -279,22 +313,19 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
     loadTreeNode: async path => {
       const node = get().tree[path];
       if (node?.loaded || node?.loading) return;
-      set(s => ({
-        tree: { ...s.tree, [path]: { dirs: node?.dirs ?? [], loaded: false, loading: true } },
-      }));
+      const pending = { dirs: node?.dirs ?? [], loaded: false, loading: true };
+      set(s => ({ tree: { ...s.tree, [path]: pending } }));
       try {
-        const res = await window.api.listFiles(path);
-        set(s => ({
-          tree: {
-            ...s.tree,
-            [path]: {
-              dirs: res.items.filter(f => f.type === 'dir').map(f => f.path),
-              loaded: true,
-              loading: false,
-            },
-          },
-        }));
+        const res =
+          path === TRASH
+            ? await window.api.getTrashList()
+            : path.startsWith(TRASH)
+              ? await window.api.getTrashList(trashPath(path))
+              : await window.api.listFiles(path);
+        if (get().tree[path] !== pending) return;
+        set(s => ({ tree: { ...s.tree, [path]: treeNode(path, res.items.map(toEntry)) } }));
       } catch {
+        if (get().tree[path] !== pending) return;
         // A tree node that cannot be read simply shows no children.
         set(s => ({
           tree: { ...s.tree, [path]: { dirs: node?.dirs ?? [], loaded: true, loading: false } },
@@ -323,7 +354,7 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
     deleteEntries: (paths, permanently = false) =>
       run(async () => {
         for (const p of paths) await window.api.deleteFile(p, permanently);
-      }, [...paths.map(parentOf), ...paths]),
+      }, [...paths.map(parentOf), ...paths, TRASH]),
 
     moveEntries: (paths, destDir) => {
       const movable = paths.filter(p => parentOf(p) !== destDir && !isInside(destDir, p));
@@ -380,14 +411,36 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
     },
 
     restoreEntries: (paths, name) =>
+      run(
+        async () => {
+          for (const p of paths) {
+            if (name === undefined) await window.api.restoreFromTrash(p);
+            else await window.api.restoreFromTrash(p, name);
+            removedFromTrash(p);
+          }
+        },
+        Object.keys(get().tree).filter(key => !key.startsWith(TRASH))
+      ),
+
+    deleteForever: paths =>
       run(async () => {
         for (const p of paths) {
-          if (name === undefined) await window.api.restoreFromTrash(p);
-          else await window.api.restoreFromTrash(p, name);
+          try {
+            await window.api.deleteFromTrash(p);
+            removedFromTrash(p);
+          } catch (e) {
+            reportError(e);
+          }
         }
-      }, Object.keys(get().tree)),
+      }),
 
-    emptyTrash: () => run(() => window.api.emptyTrash()),
+    emptyTrash: () =>
+      run(async () => {
+        await window.api.emptyTrash();
+        const view = get().view;
+        if (view.kind === 'trash' && view.path) set({ view: { kind: 'trash' } });
+        set(s => ({ tree: { ...s.tree, [TRASH]: treeNode(TRASH, []) } }));
+      }),
   };
 });
 
