@@ -24,12 +24,31 @@ export function checkCommitMessageFile(path) {
   return checkText(readFileSync(path, 'utf8'));
 }
 
+const MERGE_SUBJECT = /^Merge pull request #\d+ |^Merge [0-9a-f]{6,} into [0-9a-f]+$/;
+
+export function isAutoMergeSubject(subject) {
+  return MERGE_SUBJECT.test(subject);
+}
+
 export function checkRange(range) {
-  const body = execFileSync('git', ['log', '--format=%B', range], {
+  const body = execFileSync('git', ['log', '--format=%H%x00%B%x01', range], {
     encoding: 'utf8',
     maxBuffer: 4 * 1024 * 1024,
   });
-  return checkText(body);
+  const violations = [];
+  body.split('\x01').forEach(entry => {
+    const nl = entry.indexOf('\x00');
+    if (nl < 0) return;
+    const message = entry.slice(nl + 1);
+    const subject = message.split('\n').find(line => line.trim() !== '') || '';
+    if (isAutoMergeSubject(subject)) return;
+    message.split('\n').forEach((line, index) => {
+      if (line.length > LIMIT) {
+        violations.push({ line: index + 1, length: line.length, text: line });
+      }
+    });
+  });
+  return { violations };
 }
 
 function warn(message) {
@@ -41,7 +60,7 @@ function fail(message) {
   process.exit(1);
 }
 
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const file = process.argv[3];
   if (process.argv[2] === '--msg-file' && file) {
     const result = checkCommitMessageFile(file);

@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkCommitMessageFile, checkRange, checkText } from './check-commit-messages.mjs';
+import { execFileSync } from 'node:child_process';
+import {
+  checkCommitMessageFile,
+  checkRange,
+  checkText,
+  isAutoMergeSubject,
+} from './check-commit-messages.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -39,6 +45,57 @@ describe('commit message line width', () => {
     const result = checkRange(
       'dd674feb605cb3fec7e207f08508a4507d4f5db8..44057f268eadba60653db5b7b79ba8c3985a7db1'
     );
+    assert.equal(
+      result.violations.some(v => v.length > 80),
+      true
+    );
+  });
+});
+
+describe('checkRange skips GitHub auto-merge commits', () => {
+  it('recognises merge-ref and pull-request merge subjects', () => {
+    assert.equal(
+      isAutoMergeSubject(
+        'Merge 4a72391ff872336bf861cd68fe7b2051de7de678 into 44057f268eadba60653db5b7b79ba8c3985a7db1'
+      ),
+      true
+    );
+    assert.equal(
+      isAutoMergeSubject(
+        'Merge pull request #56 from owner/branch-name-with-a-long-rest-of-the-line'
+      ),
+      true
+    );
+    assert.equal(
+      isAutoMergeSubject(
+        'docs: change something long enough to look like a merge style merge message'
+      ),
+      false
+    );
+    assert.equal(isAutoMergeSubject('Merge branch main'), false);
+  });
+
+  it('skips the merge-ref commit GitHub checks out for PR runs', () => {
+    const subject =
+      'Merge 4a72391ff872336bf861cd68fe7b2051de7de678 into 44057f268eadba60653db5b7b79ba8c3985a7db1';
+    const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+    const parent = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const child = execFileSync('git', ['commit-tree', tree, '-p', parent, '-m', subject], {
+      encoding: 'utf8',
+    }).trim();
+    const result = checkRange(`${parent}..${child}`);
+    assert.deepEqual(result.violations, []);
+  });
+
+  it('still flags a long body line in a non-merge commit', () => {
+    const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+    const parent = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const child = execFileSync(
+      'git',
+      ['commit-tree', tree, '-p', parent, '-m', 'fix: restore subtrees\n\n' + 'b'.repeat(90)],
+      { encoding: 'utf8' }
+    ).trim();
+    const result = checkRange(`${parent}..${child}`);
     assert.equal(
       result.violations.some(v => v.length > 80),
       true
