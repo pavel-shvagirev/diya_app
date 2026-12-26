@@ -73,18 +73,18 @@ Windows, macOS и Linux.
 
 ### Проверка скачанного файла
 
-Примеры для v0.2.8. Замените имя файла во всех командах и тег на свои. В папке загрузки выполните
+Примеры для v0.3.0. Замените имя файла во всех командах и тег на свои. В папке загрузки выполните
 одну команду для своей системы:
 
 ```sh
 # macOS
-shasum -a 256 diya-0.2.8-mac-arm64.dmg
+shasum -a 256 diya-0.3.0-mac-arm64.dmg
 # Linux
-sha256sum diya-0.2.8-linux-aarch64.rpm
+sha256sum diya-0.3.0-linux-aarch64.rpm
 ```
 
 ```powershell
-Get-FileHash .\diya-0.2.8-win-x64.exe -Algorithm SHA256
+Get-FileHash .\diya-0.3.0-win-x64.exe -Algorithm SHA256
 ```
 
 Сравните SHA-256 со строкой именно этого файла в `SHA256SUMS.txt` без учёта регистра.
@@ -92,7 +92,7 @@ Get-FileHash .\diya-0.2.8-win-x64.exe -Algorithm SHA256
 (ниже пример для Linux arm64):
 
 ```sh
-gh attestation verify diya-0.2.8-linux-aarch64.rpm --repo pavel-shvagirev/diya_app --signer-workflow pavel-shvagirev/diya_app/.github/workflows/release.yml --source-ref refs/tags/v0.2.8
+gh attestation verify diya-0.3.0-linux-aarch64.rpm --repo pavel-shvagirev/diya_app --signer-workflow pavel-shvagirev/diya_app/.github/workflows/release.yml --source-ref refs/tags/v0.3.0
 ```
 
 Если строки нет, хеш отличается или проверка не удалась, **не запускайте файл**.

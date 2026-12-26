@@ -68,18 +68,18 @@ Windows builds have no publisher signature. GitHub verifies build origin, not co
 
 ### Verify the download
 
-These examples use v0.2.8. Substitute your exact filename and release tag throughout.
+These examples use v0.3.0. Substitute your exact filename and release tag throughout.
 In the download directory, run the command for your system:
 
 ```sh
 # macOS
-shasum -a 256 diya-0.2.8-mac-arm64.dmg
+shasum -a 256 diya-0.3.0-mac-arm64.dmg
 # Linux
-sha256sum diya-0.2.8-linux-aarch64.rpm
+sha256sum diya-0.3.0-linux-aarch64.rpm
 ```
 
 ```powershell
-Get-FileHash .\diya-0.2.8-win-x64.exe -Algorithm SHA256
+Get-FileHash .\diya-0.3.0-win-x64.exe -Algorithm SHA256
 ```
 
 Compare the SHA-256 with the entry for that exact filename in `SHA256SUMS.txt`, ignoring case.
@@ -87,7 +87,7 @@ Then verify the build attestation for the same file with [GitHub CLI](https://cl
 (Linux arm64 example):
 
 ```sh
-gh attestation verify diya-0.2.8-linux-aarch64.rpm --repo pavel-shvagirev/diya_app --signer-workflow pavel-shvagirev/diya_app/.github/workflows/release.yml --source-ref refs/tags/v0.2.8
+gh attestation verify diya-0.3.0-linux-aarch64.rpm --repo pavel-shvagirev/diya_app --signer-workflow pavel-shvagirev/diya_app/.github/workflows/release.yml --source-ref refs/tags/v0.3.0
 ```
 
 If the entry is missing, the hash differs or verification fails, **do not run the file**.

@@ -13,6 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  commit-messages:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check new commit messages stay within 80 columns
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --force origin main
+          base=$(git merge-base origin/main HEAD) || base=$(git rev-parse HEAD^)
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then
+            base=$(git rev-parse HEAD^ 2>/dev/null || echo HEAD)
+          fi
+          node scripts/check-commit-messages.mjs --range "$base"..HEAD
   policy:
     name: Dependency inputs
     runs-on: ubuntu-latest
@@ -104,7 +123,8 @@ jobs:
           node scripts/check-repository.mjs "$BASE"
           node --test scripts/check-repository.test.mjs
           node --test scripts/release-gate.test.mjs scripts/dependency-review.test.mjs
-          node --test scripts/promotion.test.mjs scripts/sbom.test.mjs scripts/repro.test.mjs
+          node --test scripts/promotion.test.mjs scripts/sbom.test.mjs scripts/repro.test.mjs \
+          scripts/check-commit-messages.test.mjs
       - run: node scripts/check-dependencies.mjs && node --test scripts/check-dependencies.test.mjs
         working-directory: candidate
       - run: npm audit --include=dev --audit-level=high

@@ -37,7 +37,7 @@ npm run prepare
 npm run native:rebuild:node
 npm run check             # THE gate: lint (code, md, yaml) + types + prettier + tests with coverage
 npm start                 # build + run with YADISK_USER_DATA set to a temp folder (see Pitfalls)
-npm test                  # vitest (pretest rebuilds better-sqlite3 for Node)
+node scripts/repro.mjs a/release b/release  # compare two clean builds (Repro workflow)
 npm run e2e               # real app vs fake Disk; needs a display; E2E_SHOTS=dir saves screenshots
 npm run build && npm run dist  # compile first, then package into release/
 npm run icons             # regenerate build/icon.png, build/icons/ (Linux sizes), tray/window icons
@@ -96,5 +96,7 @@ plain name (`README.md`, shown first on GitHub), the English one the `.en.md` su
 
 ## Git
 
-Conventional commit messages (`feat:`, `fix:`, `docs:` …, lines at most 80 columns). Do not push,
-tag or rewrite published history unless asked.
+- **Conventional commits** (`feat:`, `fix:`, `docs:` …,
+  lines at most 80 columns, enforced by `.husky/commit-msg` and the CI job;
+  published history is never rewritten).
+  Do not push, tag or rewrite published history unless asked.
