@@ -5,8 +5,10 @@ Input:  assets/icon-pack/ios/AppIcon-1024.png (the master, a dark rounded square
         background).
 Output: assets/icon.png           512 px, same padded artwork: the window icon (Windows, Linux) and the
                                   Dock icon of a development run on macOS
-        build/icon.png            1024 px, transparent corners and the standard margin (electron-builder makes the
-                                  macOS .icns, the Windows .ico and the Linux icons from it)
+        build/icon.png            1024 px, transparent corners and the standard margin (electron-builder makes
+                                  the Windows .ico and the Linux icons from it)
+        build/icon-mac.png        1024 px, full-bleed RGB square: macOS applies its own squircle mask (electron-builder
+                                  makes the macOS .icns from it)
         build/icons/NxN.png       16 … 512 px, the Linux icon set (deb, rpm, AppImage): a theme looks up
                                   only the standard sizes, so a lone 1024 px file shows as a gear
         assets/tray-icon.png      16 px  } the tray icon; Electron picks @2x on HiDPI screens
@@ -52,7 +54,23 @@ def padded(img: Image.Image, canvas: int = 1024, body: int = 824) -> Image.Image
     return out
 
 app_icon = padded(icon)
+# Full-bleed macOS artwork: fill the pale master corners (outside the 11.5% mask, still inside
+# Apple's larger squircle) with the square's top-edge colour so the system mask sees one surface.
+inset = 4  # skip the antialiased rim of the master square so flat icon edges stay clean
+mac_crop = crop.crop((inset, inset, side - inset, side - inset))
+mac_side = mac_crop.size[0]
+mac_radius = round(mac_side * 0.115)
+mac_mask = Image.new("L", (mac_side * SS, mac_side * SS), 0)
+ImageDraw.Draw(mac_mask).rounded_rectangle((0, 0, mac_side * SS - 1, mac_side * SS - 1), mac_radius * SS, fill=255)
+mac_mask = mac_mask.resize((mac_side, mac_side), Image.LANCZOS)
+mac_rgba = mac_crop.convert("RGBA")
+mac_rgba.putalpha(mac_mask)
+top_edge = np.asarray(mac_crop)[2, int(mac_side * 0.2):int(mac_side * 0.8)]
+edge_color = tuple(int(v) for v in np.median(top_edge, axis=0))
+mac_icon = Image.new("RGB", mac_rgba.size, edge_color)
+mac_icon.paste(mac_rgba, (0, 0), mac_rgba)
 save(app_icon, ROOT / "build/icon.png", 1024)
+save(mac_icon, ROOT / "build/icon-mac.png", 1024)
 save(app_icon, ROOT / "assets/icon.png", 512)
 save(icon, ROOT / "assets/tray-icon.png", 16)
 save(icon, ROOT / "assets/tray-icon@2x.png", 32)
