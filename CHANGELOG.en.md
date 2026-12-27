@@ -5,6 +5,11 @@ versions: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The macOS release icon no longer shows extra transparent margins. Full-bleed artwork lets
+  macOS apply its own rounded mask at the standard Dock size.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added
